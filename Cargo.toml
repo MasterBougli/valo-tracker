@@ -1,0 +1,23 @@
+[package]
+name = "valo-tracker"
+version = "0.1.0"
+edition = "2024"
+description = "Tracker VALORANT léger : pseudo, rang, KDA et %HS des joueurs visibles de la partie en cours"
+
+[dependencies]
+anyhow = "1.0.105"
+base64 = "0.23.1"
+# Rendu OpenGL (glow) uniquement : plus léger que wgpu, suffisant pour un tableau.
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts"] }
+futures = "0.3.34"
+regex = "1.13.2"
+# native-tls = pile TLS de Windows (SChannel), rien à compiler en plus.
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt", "time"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
