@@ -4,7 +4,7 @@ use anyhow::Result;
 use serde::Deserialize;
 use std::collections::HashMap;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Content {
     agents: HashMap<String, String>,
     maps: HashMap<String, String>,
@@ -71,6 +71,23 @@ impl Content {
 
     pub fn is_empty(&self) -> bool {
         self.agents.is_empty()
+    }
+
+    /// Quelques noms pour la démo (version debug).
+    #[cfg(debug_assertions)]
+    pub fn demo() -> Self {
+        let agents = ["Jett", "Sova", "Omen", "Killjoy", "Sage", "Raze", "Reyna", "Cypher"];
+        let maps = ["Ascent", "Bind", "Haven", "Lotus", "Sunset"];
+        Self {
+            agents: agents
+                .iter()
+                .map(|a| (a.to_lowercase(), a.to_string()))
+                .collect(),
+            maps: maps
+                .iter()
+                .map(|m| (format!("/Game/Maps/{m}/{m}"), m.to_string()))
+                .collect(),
+        }
     }
 
     pub fn agent_name(&self, character_id: &str) -> String {

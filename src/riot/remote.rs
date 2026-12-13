@@ -12,6 +12,8 @@ use std::time::Duration;
 
 const CLIENT_PLATFORM: &str = r#"{"platformType":"PC","platformOS":"Windows","platformOSVersion":"10.0.19042.1.256.64bit","platformChipset":"Unknown"}"#;
 const MAX_ATTEMPTS: u32 = 5;
+/// Taille des pages d'historique demandées au serveur.
+const PAGE_SIZE: usize = 20;
 
 pub struct RemoteApi {
     http: Client,
@@ -130,24 +132,77 @@ impl RemoteApi {
         Ok(self.get(&url).await?.unwrap_or_default())
     }
 
-    /// IDs des `count` dernières parties classées.
-    pub async fn competitive_history(&self, puuid: &str, count: usize) -> Result<Vec<String>> {
-        let url = format!(
-            "{}/match-history/v1/history/{puuid}?startIndex=0&endIndex={count}&queue=competitive",
-            self.pd
-        );
-        Ok(self
-            .get::<MatchHistory>(&url)
-            .await?
-            .map(|h| h.history.into_iter().map(|e| e.match_id).collect())
-            .unwrap_or_default())
+    /// IDs des `count` dernières parties (`queue` : `competitive`, `unrated`… ou toutes).
+    pub async fn match_history(
+        &self,
+        puuid: &str,
+        count: usize,
+        queue: Option<&str>,
+    ) -> Result<Vec<String>> {
+        let mut ids = Vec::new();
+        while ids.len() < count {
+            let start = ids.len();
+            let end = (start + PAGE_SIZE).min(count);
+            let mut url = format!(
+                "{}/match-history/v1/history/{puuid}?startIndex={start}&endIndex={end}",
+                self.pd
+            );
+            if let Some(queue) = queue {
+                url.push_str(&format!("&queue={queue}"));
+            }
+            let page: Vec<String> = self
+                .get::<MatchHistory>(&url)
+                .await?
+                .map(|h| h.history.into_iter().map(|e| e.match_id).collect())
+                .unwrap_or_default();
+            let complete = page.len() == end - start;
+            ids.extend(page);
+            if !complete {
+                break;
+            }
+        }
+        Ok(ids)
+    }
+
+    /// Évolution du rang sur les `count` dernières parties classées.
+    pub async fn competitive_updates(
+        &self,
+        puuid: &str,
+        count: usize,
+    ) -> Result<Vec<CompetitiveUpdate>> {
+        let mut updates = Vec::new();
+        while updates.len() < count {
+            let start = updates.len();
+            let end = (start + PAGE_SIZE).min(count);
+            // endIndex vaut 10 par défaut : on donne toujours la plage.
+            let url = format!(
+                "{}/mmr/v1/players/{puuid}/competitiveupdates?startIndex={start}&endIndex={end}&queue=competitive",
+                self.pd
+            );
+            let page = self
+                .get::<CompetitiveUpdates>(&url)
+                .await?
+                .map(|u| u.matches)
+                .unwrap_or_default();
+            let complete = page.len() == end - start;
+            updates.extend(page);
+            if !complete {
+                break;
+            }
+        }
+        Ok(updates)
     }
 
     pub async fn match_details(&self, match_id: &str) -> Result<MatchDetails> {
-        let url = format!("{}/match-details/v1/matches/{match_id}", self.pd);
-        self.get(&url)
+        self.match_details_opt(match_id)
             .await?
             .ok_or_else(|| anyhow!("détails de partie introuvables"))
+    }
+
+    /// `None` tant que la partie n'est pas encore disponible (juste après sa fin).
+    pub async fn match_details_opt(&self, match_id: &str) -> Result<Option<MatchDetails>> {
+        let url = format!("{}/match-details/v1/matches/{match_id}", self.pd);
+        self.get(&url).await
     }
 
     /// ID de l'acte classé en cours.
@@ -165,11 +220,12 @@ impl RemoteApi {
 
 /// Nom court d'un endpoint pour les messages d'erreur (sans PUUID ni jeton).
 fn describe(url: &str) -> &'static str {
-    const KNOWN: [(&str, &str); 7] = [
+    const KNOWN: [(&str, &str); 8] = [
         ("/core-game/v1/players/", "partie en cours"),
         ("/core-game/v1/matches/", "détails de la partie en cours"),
         ("/pregame/", "sélection d'agent"),
         ("/name-service/", "pseudos"),
+        ("/competitiveupdates", "évolution des RR"),
         ("/mmr/", "rang"),
         ("/match-history/", "historique"),
         ("/match-details/", "détails de partie"),

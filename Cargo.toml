@@ -1,21 +1,25 @@
 [package]
 name = "valo-tracker"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-description = "Tracker VALORANT léger : pseudo, rang, KDA et %HS des joueurs visibles de la partie en cours"
+description = "Tracker VALORANT léger : partie en cours, historique, progression en RR"
+license = "MIT"
+repository = "https://github.com/MasterBougli/valo-tracker"
 
 [dependencies]
 anyhow = "1.0.105"
 base64 = "0.23.1"
 # Rendu OpenGL (glow) uniquement : plus léger que wgpu, suffisant pour un tableau.
-eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts"] }
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts", "persistence"] }
 futures = "0.3.34"
 regex = "1.13.2"
 # native-tls = pile TLS de Windows (SChannel), rien à compiler en plus.
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-tokio = { version = "1.54.2", features = ["rt", "time"] }
+tokio = { version = "1.54.2", features = ["macros", "rt", "sync", "time"] }
+tray-icon = "0.28"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_Security"] }
 
 [profile.release]
 lto = true
