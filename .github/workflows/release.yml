@@ -13,6 +13,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+      # Le texte de la release : la section du même numéro dans CHANGELOG.md.
+      - name: Notes de version
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: ./.github/scripts/notes.ps1 -Tag $env:TAG -Out notes.md
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -21,6 +27,8 @@ jobs:
       - run: cargo test
       - run: cargo build --release
       - name: Publier la release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" target/release/valo-tracker.exe --title "Valo Tracker ${{ github.ref_name }}" --generate-notes
+          TAG: ${{ github.ref_name }}
+        run: gh release create $env:TAG target/release/valo-tracker.exe --title "Valo Tracker $env:TAG" --notes-file notes.md

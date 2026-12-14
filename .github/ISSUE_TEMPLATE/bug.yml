@@ -1,0 +1,45 @@
+name: Bug / problème
+description: Quelque chose ne marche pas comme prévu. Something does not work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci ! N'écris ici **aucun pseudo** (ni le tien ni celui d'un autre joueur), aucun mot de passe ni jeton.
+        Thanks! Please do **not** write any player name (yours or others'), password or token here.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Paramètres → À propos (ex. 0.4.0). Settings → About.
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Que s'est-il passé ? / What happened?
+      description: Et ce que tu attendais à la place. And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Comment le reproduire ? / How to reproduce?
+      placeholder: |
+        1. Lancer une partie en Compétition
+        2. Ouvrir l'onglet Progression
+        3. ...
+  - type: textarea
+    id: log
+    attributes:
+      label: Journal d'erreurs / Error log (optionnel)
+      description: |
+        Paramètres → « Ouvrir le journal d'erreurs », puis copie les dernières lignes de valo-tracker.log. Les identifiants y sont déjà masqués ; relis quand même avant d'envoyer.
+        Settings → "Open the error log", then paste the last lines of valo-tracker.log. IDs are already masked; still, read it before sending.
+      render: text
+  - type: input
+    id: windows
+    attributes:
+      label: Windows
+      placeholder: "Windows 11 23H2"

@@ -1,0 +1,21 @@
+name: Idée / suggestion
+description: Une amélioration ou une nouvelle fonction. An improvement or a new feature.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Le tracker ne fera jamais : démasquer un joueur qui cache son nom, montrer les adversaires pendant la sélection d'agent, accuser de triche, ni s'injecter dans le jeu.
+        The tracker will never: unmask a player who hides their name, show opponents during agent select, accuse anyone of cheating, or inject into the game.
+  - type: textarea
+    id: idea
+    attributes:
+      label: L'idée / The idea
+      description: Qu'est-ce qui t'aiderait, et dans quelle situation ? What would help you, and when?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Pourquoi ? / Why?
+      description: Ce que tu fais aujourd'hui à la place. What you do today instead.

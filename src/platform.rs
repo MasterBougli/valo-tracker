@@ -5,9 +5,10 @@ use anyhow::{Result, bail};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE,
-    INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, FILETIME, GetLastError, HANDLE,
+    INVALID_HANDLE_VALUE, SYSTEMTIME, WAIT_OBJECT_0,
 };
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -15,6 +16,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
+use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows_sys::Win32::System::Threading::{
     CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentThreadId, INFINITE, OpenEventW,
     SetEvent, WaitForSingleObject,
@@ -76,7 +78,10 @@ impl Hotkey {
             })?;
         match rx.recv() {
             Ok(Some(thread_id)) => Ok(Self { thread_id }),
-            _ => bail!("ce raccourci est déjà pris par une autre application"),
+            _ => bail!(t!(
+                "ce raccourci est déjà pris par une autre application",
+                "this shortcut is already taken by another application"
+            )),
         }
     }
 }
@@ -99,6 +104,35 @@ pub const VALORANT_PROCESS: &str = "VALORANT-Win64-Shipping.exe";
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "ValoTracker";
+
+/// Heure locale (0 à 23) d'un instant en millisecondes depuis 1970, avec le
+/// fuseau et l'heure d'été de ce PC à cette date.
+pub fn local_hour(unix_millis: u64) -> u32 {
+    // FILETIME : centaines de nanosecondes depuis 1601.
+    let ticks = unix_millis.saturating_mul(10_000) + 116_444_736_000_000_000;
+    let ft = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    // SAFETY : structures locales valides pendant les deux appels.
+    unsafe {
+        let mut utc: SYSTEMTIME = std::mem::zeroed();
+        let mut local: SYSTEMTIME = std::mem::zeroed();
+        if FileTimeToSystemTime(&ft, &mut utc) == 0
+            || SystemTimeToTzSpecificLocalTime(null(), &utc, &mut local) == 0
+        {
+            return ((unix_millis / 3_600_000) % 24) as u32;
+        }
+        u32::from(local.wHour)
+    }
+}
+
+/// Windows est-il en français ? (langue principale de l'interface)
+pub fn system_is_french() -> bool {
+    // LANG_FRENCH = 0x0C, dans les 10 bits bas de l'identifiant de langue.
+    // SAFETY : sans paramètre.
+    unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0c }
+}
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -297,7 +331,7 @@ fn delete_value(key: &str, value: &str) -> Result<()> {
 
 fn check(status: u32) -> Result<()> {
     if status != 0 {
-        bail!("registre Windows : erreur {status}");
+        bail!("{}", tf!("registre Windows : erreur {status}", "Windows registry: error {status}"));
     }
     Ok(())
 }
@@ -310,68 +344,4 @@ pub fn spawn_watcher() -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mutex_is_exclusive() {
-        let name = format!(r"Local\ValoTracker.Test.{}", std::process::id());
-        let first = NamedMutex::acquire(&name);
-        assert!(first.is_some());
-        assert!(NamedMutex::acquire(&name).is_none(), "déjà tenu");
-        drop(first);
-        assert!(NamedMutex::acquire(&name).is_some(), "libéré");
-    }
-
-    /// Lecture / écriture / suppression sur une clé de test (jamais la clé « Run »).
-    #[test]
-    fn registry_round_trip() {
-        use windows_sys::Win32::System::Registry::RegDeleteKeyW;
-        let key = format!(r"Software\ValoTracker.Test.{}", std::process::id());
-        let command = r#""C:\Program Files\Valo Tracker\valo-tracker.exe" --watch"#;
-        assert_eq!(read_string(&key, "ValoTracker"), None);
-        write_string(&key, "ValoTracker", command).unwrap();
-        assert_eq!(read_string(&key, "ValoTracker").as_deref(), Some(command));
-        delete_value(&key, "ValoTracker").unwrap();
-        assert_eq!(read_string(&key, "ValoTracker"), None);
-        delete_value(&key, "ValoTracker").unwrap(); // déjà supprimée : pas d'erreur
-        let wide_key = wide(&key);
-        // SAFETY : nom terminé par un zéro ; la clé de test est vide.
-        assert_eq!(unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, wide_key.as_ptr()) }, 0);
-    }
-
-    #[test]
-    fn hotkey_registers_and_releases() {
-        // Ctrl + Alt + Maj + F24 : une combinaison que personne n'utilise.
-        let (mods, key) = (1 | 2 | 4, 0x87);
-        let first = Hotkey::register(mods, key, || {}).unwrap();
-        assert!(Hotkey::register(mods, key, || {}).is_err(), "déjà pris");
-        drop(first);
-        // Le thread libère le raccourci en quittant sa boucle.
-        let again = (0..50).find_map(|_| {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            Hotkey::register(mods, key, || {}).ok()
-        });
-        assert!(again.is_some());
-    }
-
-    #[test]
-    fn finds_running_process() {
-        let me = std::env::current_exe().unwrap();
-        let name = me.file_name().unwrap().to_string_lossy().to_string();
-        assert!(is_process_running(&name));
-        assert!(!is_process_running("processus-qui-n-existe-pas.exe"));
-    }
-
-    #[test]
-    fn show_request_reaches_listener() {
-        use std::sync::mpsc;
-        // Nom propre au test : l'app lancée à côté ne reçoit rien.
-        let (tx, rx) = mpsc::channel();
-        listen_show_requests(move || {
-            let _ = tx.send(());
-        });
-        assert!(request_show());
-        assert!(rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
-    }
-}
+mod tests;

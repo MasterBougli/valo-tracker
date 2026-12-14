@@ -1,0 +1,368 @@
+//! Fausses données pour prévisualiser l'interface (version debug uniquement) :
+//! `$env:VALO_DEMO=1; cargo run`.
+
+use super::*;
+
+/// Fausses données pour prévisualiser l'interface (version debug uniquement) :
+/// `$env:VALO_DEMO=1; cargo run`.
+#[cfg(debug_assertions)]
+pub fn demo_snapshot() -> Snapshot {
+    use crate::advanced::{AdvancedLine, WeaponLine};
+    use crate::history::Outcome;
+    use crate::stats::MatchLine;
+
+    // `results` : V/D de la plus récente à la plus ancienne ; une partie sur
+    // trois sur Omen, le reste sur l'agent du joueur.
+    let stats = |agent: &str, results: &str, kills: u32, deaths: u32, assists: u32, hs: u32, body: u32| {
+        let n = results.len() as u32;
+        if n == 0 {
+            return Load::Ready(PlayerStats::default());
+        }
+        let recent = results
+            .chars()
+            .enumerate()
+            .map(|(i, r)| {
+                let off_agent = i % 3 == 2;
+                let agent_id = if off_agent { "omen".to_string() } else { agent.to_lowercase() };
+                // Moins bon hors de son agent, pour que la colonne « Sur l'agent » varie.
+                let line = MatchLine {
+                    kills: if off_agent { kills / n * 2 / 3 } else { kills / n },
+                    deaths: deaths / n,
+                    assists: assists / n,
+                    score: kills / n * 230 + assists / n * 50,
+                    rounds: 21,
+                    damage: f64::from(kills / n) * 140.0,
+                    headshots: hs / n,
+                    bodyshots: body / n,
+                    legshots: body / n / 10,
+                    won: r == 'V',
+                };
+                (agent_id, line)
+            })
+            .collect();
+        Load::Ready(PlayerStats::new(recent))
+    };
+    let rank = |tier: u32, rr: i64, peak: Option<u32>, previous: Option<u32>, career: Option<u32>| {
+        let peak_hidden = peak.is_none() && tier > 0;
+        Rank {
+            tier,
+            ranked_rating: rr,
+            peak_tier: peak,
+            peak_hidden,
+            previous_tier: if peak_hidden { None } else { previous },
+            career_peak: if peak_hidden { None } else { career },
+        }
+    };
+    let row = |team: &str, agent: &str, name: Option<&str>, level: Option<u32>, r: Option<Rank>, stats| {
+        let hidden = name.is_none();
+        PlayerRow {
+            puuid: format!("{agent}-{team}"),
+            team: team.to_string(),
+            agent: agent.to_string(),
+            agent_id: agent.to_lowercase(),
+            agent_locked: true,
+            is_me: name == Some("Moi#EUW"),
+            hidden,
+            account_level: level,
+            met: None,
+            group: None,
+            name: name.map_or(Load::Hidden, |n| Load::Ready(n.to_string())),
+            rank: r.map_or(Load::Hidden, Load::Ready),
+            stats: if hidden { Load::Hidden } else { stats },
+        }
+    };
+
+    // 40 parties perso pseudo-aléatoires mais reproductibles : 5 ce soir
+    // (la session en cours), les autres espacées sur plusieurs jours.
+    let maps = ["Ascent", "Bind", "Haven", "Lotus", "Sunset"];
+    let agents = ["jett", "sova", "omen", "killjoy", "raze"];
+    let now = history::now_millis();
+    let mut seed = 7u64;
+    let mut next = |max: u64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) % max.max(1)
+    };
+    let mut rr_total: i64 = 680;
+    let mut matches = Vec::new();
+    for i in (0..40u64).rev() {
+        let won = next(100) < 52;
+        let competitive = next(100) < 75;
+        let kills = 8 + next(18) as u32;
+        let deaths = 10 + next(9) as u32;
+        let earned = if won { 14 + next(10) as i64 } else { -(12 + next(9) as i64) };
+        let before = rr_total;
+        if competitive {
+            rr_total = (rr_total + earned).max(0);
+        }
+        let tier = |total: i64| 3 + (total / 100) as u32;
+        let (mine, theirs) = if won { (13, 5 + next(8) as u32) } else { (5 + next(8) as u32, 13) };
+        let ago = if i < 5 { 1_200_000 + i * 2_700_000 } else { i * 18_000_000 };
+        let clutches = next(4) as u32;
+        let advanced = AdvancedLine {
+            rounds: mine + theirs,
+            first_kills: next(5) as u32,
+            first_deaths: next(4) as u32,
+            kast_rounds: (mine + theirs) * (60 + next(25) as u32) / 100,
+            triple_kills: next(3) as u32,
+            quadra_kills: u32::from(next(6) == 0),
+            aces: u32::from(next(15) == 0),
+            clutches,
+            clutches_won: next(u64::from(clutches) + 1) as u32,
+            plants: next(4) as u32,
+            defuses: next(2) as u32,
+            pistol_rounds: 2,
+            pistol_won: next(3) as u32,
+        };
+        // Armes : 2 manches pistolet, puis surtout des fusils, quelques écos.
+        let rounds = mine + theirs;
+        let mut weapons = Vec::new();
+        let mut left_rounds = rounds - 2;
+        let mut left_kills = kills;
+        let mut held = |id: &str, n: u32, kill_share: u32| {
+            let n = n.min(left_rounds);
+            left_rounds -= n;
+            let k = (kills * kill_share / 100).min(left_kills);
+            left_kills -= k;
+            let won_part = if won { n * 6 / 10 } else { n * 4 / 10 };
+            weapons.push(WeaponLine {
+                id: id.to_string(),
+                kills: k,
+                rounds: n,
+                headshots: n * (2 + (k % 3)),
+                bodyshots: n * 7,
+                legshots: n,
+                buy_rounds: n,
+                buy_won: won_part,
+            });
+        };
+        held("vandal", rounds * 45 / 100, 50);
+        held("phantom", rounds * 15 / 100, 15);
+        held("spectre", rounds * 15 / 100, 12);
+        held("sheriff", rounds * 10 / 100, 8);
+        held("operator", 2, 5);
+        held("classic", 99, 0);
+        let ability_kills = left_kills;
+        weapons.push(WeaponLine {
+            id: "ghost".to_string(),
+            kills: 0,
+            rounds: 2,
+            headshots: 4,
+            bodyshots: 9,
+            legshots: 2,
+            buy_rounds: 0,
+            buy_won: 0,
+        });
+        weapons.push(WeaponLine {
+            id: crate::advanced::ABILITY.to_string(),
+            kills: ability_kills,
+            ..WeaponLine::default()
+        });
+        matches.push(OwnMatch {
+            match_id: format!("demo-{i}"),
+            start_millis: now - ago - next(600_000),
+            length_millis: 2_100_000,
+            queue_id: if competitive { "competitive" } else { "unrated" }.to_string(),
+            custom: false,
+            map_id: {
+                let m = maps[next(maps.len() as u64) as usize];
+                format!("/Game/Maps/{m}/{m}")
+            },
+            season_id: "demo-act".to_string(),
+            agent_id: agents[next(agents.len() as u64) as usize].to_string(),
+            outcome: if won { Outcome::Win } else { Outcome::Loss },
+            score: Some((mine, theirs)),
+            line: MatchLine {
+                kills,
+                deaths,
+                assists: 2 + next(8) as u32,
+                score: kills * 230,
+                rounds: mine + theirs,
+                damage: f64::from(kills) * 145.0,
+                headshots: 3 + next(8) as u32,
+                bodyshots: 30 + next(25) as u32,
+                legshots: next(6) as u32,
+                won,
+            },
+            rr: competitive.then(|| RrChange {
+                tier_before: tier(before),
+                tier_after: tier(rr_total),
+                rr_before: before % 100,
+                rr_after: rr_total % 100,
+                earned,
+            }),
+            advanced: Some(advanced),
+            weapons,
+            details_version: history::DETAILS_VERSION,
+        });
+    }
+    matches.sort_by_key(|m| Reverse(m.start_millis));
+    let last = matches
+        .iter()
+        .find(|m| m.is_competitive())
+        .cloned()
+        .expect("au moins une partie classée");
+    let baseline = history::baseline(&matches, &last, RECAP_BASELINE);
+    let current = last.rr.expect("partie classée");
+    // Croisés : un coéquipier de ta partie d'avant, un adversaire d'il y a quelques jours.
+    let met = |m: &OwnMatch, with: u32, against: u32, ally: bool, previous_game: bool| Met {
+        with,
+        against,
+        last_ally: ally,
+        last_millis: m.start_millis,
+        last_match_id: m.match_id.clone(),
+        last_map_id: m.map_id.clone(),
+        previous_game,
+    };
+    let mut players = vec![
+        row("Blue", "Jett", Some("Moi#EUW"), Some(87), Some(rank(9, 78, Some(10), Some(9), Some(11))), stats("jett", "VDDVD", 59, 67, 27, 34, 520)),
+        row("Blue", "Sova", Some("Coéquipier#1234"), Some(212), Some(rank(14, 52, None, None, None)), stats("sova", "VVVDD", 82, 70, 31, 110, 380)),
+        row("Blue", "Omen", None, None, None, Load::Hidden),
+        row("Blue", "Killjoy", Some("Nouveau#FR"), Some(23), Some(rank(0, 0, None, Some(12), Some(13))), stats("killjoy", "", 0, 0, 0, 0, 0)),
+        row("Blue", "Sage", Some("Lent#EUW"), None, Some(rank(10, 5, Some(11), Some(10), Some(12))), Load::Pending),
+        row("Red", "Raze", Some("Adversaire#EUW"), Some(301), Some(rank(21, 34, Some(22), Some(20), Some(22))), stats("raze", "DDDVV", 101, 64, 22, 160, 300)),
+        row("Red", "Reyna", None, None, None, Load::Hidden),
+        row("Red", "Cypher", Some("Fusée#EUW"), Some(18), Some(rank(11, 40, Some(11), None, Some(11))), stats("cypher", "VVVVV", 118, 52, 30, 150, 240)),
+        row("Red", "Breach", Some("Erreur#EUW"), Some(140), Some(rank(17, 90, Some(18), Some(17), Some(19))), Load::Failed("historique : HTTP 503".to_string())),
+        row("Red", "Viper", None, None, None, Load::Hidden),
+    ];
+    players[1].met = Some(met(&matches[0], 1, 0, true, true));
+    players[5].met = Some(met(&matches[23], 1, 2, false, false));
+    // Toi et Lent dans le même groupe ; deux adversaires groupés.
+    players[0].group = Some(0);
+    players[4].group = Some(0);
+    players[5].group = Some(1);
+    players[8].group = Some(1);
+
+    Snapshot {
+        status: t!("Partie en cours", "Live match").to_string(),
+        error: None,
+        game: Some(GameView {
+            phase: Phase::InGame,
+            match_id: "demo-live".to_string(),
+            map_id: "/Game/Maps/Ascent/Ascent".to_string(),
+            queue_id: "competitive".to_string(),
+            map: "Ascent".to_string(),
+            mode: t!("Compétition", "Competitive").to_string(),
+            my_team: "Blue".to_string(),
+            players,
+        }),
+        recap: Some(Recap {
+            record: last,
+            baseline,
+        }),
+        own: OwnView {
+            loading: false,
+            error: None,
+            matches: Arc::new(matches),
+            rank: Some(Rank {
+                tier: current.tier_after,
+                ranked_rating: current.rr_after,
+                peak_tier: Some(current.tier_after + 1),
+                peak_hidden: false,
+                previous_tier: Some(current.tier_after.saturating_sub(1)),
+                career_peak: Some(current.tier_after + 2),
+            }),
+            act: Some("demo-act".to_string()),
+        },
+        content: Arc::new(Content::demo()),
+        update: UpdateCheck::UpToDate { at: now - 600_000 },
+        detail: None,
+        images_version: 0,
+    }
+}
+
+/// La démo pendant la sélection d'agent : ton équipe seulement, agents en cours de choix.
+#[cfg(debug_assertions)]
+pub fn demo_agent_select(snap: &mut Snapshot) {
+    snap.status = t!("Sélection d'agent", "Agent select").to_string();
+    if let Some(game) = snap.game.as_mut() {
+        game.phase = Phase::AgentSelect;
+        game.match_id = "demo-pregame".to_string();
+        let my_team = game.my_team.clone();
+        game.players.retain(|r| r.team == my_team);
+        for (i, row) in game.players.iter_mut().enumerate() {
+            match i {
+                3 => row.agent_locked = false, // survole un agent
+                4 => {
+                    // N'a encore rien choisi.
+                    row.agent.clear();
+                    row.agent_id.clear();
+                    row.agent_locked = false;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Le détail de ta dernière partie de démo, manche par manche.
+pub fn demo_detail(snap: &Snapshot) -> DetailView {
+    use crate::advanced::{RoundEnd, RoundLine, Side};
+    let m = &snap.own.matches[0];
+    let (mine, theirs) = m.score.unwrap_or((13, 9));
+    let total = mine + theirs;
+    let mut seed = 11u64;
+    let mut next = |max: u64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) % max.max(1)
+    };
+    let (mut won_left, mut lost_left) = (mine, theirs);
+    let weapons = ["vandal", "vandal", "phantom", "spectre", "operator"];
+    let rounds = (1..=total)
+        .map(|number| {
+            // La dernière manche est toujours celle du vainqueur.
+            let won = if number == total {
+                mine > theirs
+            } else if won_left == 0 {
+                false
+            } else if lost_left == 0 {
+                true
+            } else {
+                next(u64::from(won_left + lost_left)) < u64::from(won_left)
+            };
+            if won { won_left -= 1 } else { lost_left -= 1 }
+            let pistol = number == 1 || number == 13;
+            let side = if number <= 12 { Side::Attack } else { Side::Defense };
+            let kills_n = [0, 0, 1, 1, 1, 2, 2, 3][next(8) as usize] + u32::from(won && next(3) == 0);
+            let weapon = if pistol { "ghost" } else { weapons[next(weapons.len() as u64) as usize] };
+            let died = !won || next(3) == 0;
+            let end = match (won, side, next(3)) {
+                (_, _, 0) => RoundEnd::Elimination,
+                (true, Side::Attack, _) | (false, Side::Defense, _) => RoundEnd::Detonated,
+                (true, Side::Defense, _) | (false, Side::Attack, _) => RoundEnd::Defused,
+            };
+            RoundLine {
+                number,
+                won,
+                side: Some(side),
+                end,
+                kills: (0..kills_n).map(|_| weapon.to_string()).collect(),
+                killed_by: died.then(|| weapons[next(weapons.len() as u64) as usize].to_string()),
+                assists: next(2) as u32,
+                damage: kills_n * 140 + next(90) as u32,
+                headshots: next(3) as u32,
+                bodyshots: 2 + next(6) as u32,
+                legshots: next(2) as u32,
+                first_kill: kills_n > 0 && next(4) == 0,
+                first_death: died && next(5) == 0,
+                kast: kills_n > 0 || !died,
+                clutch: (won && next(6) == 0).then(|| 1 + next(2) as u32),
+                planted: side == Side::Attack && next(5) == 0,
+                defused: side == Side::Defense && end == RoundEnd::Defused && next(2) == 0,
+                loadout: if pistol { 800 } else { 2400 + next(16) as u32 * 100 },
+                spent: if pistol { 800 } else { 1000 + next(30) as u32 * 100 },
+                weapon: weapon.to_string(),
+                pistol,
+            }
+        })
+        .collect();
+    DetailView {
+        match_id: m.match_id.clone(),
+        loading: false,
+        error: None,
+        rounds: Some(crate::advanced::Breakdown {
+            rounds,
+            standard_economy: true,
+        }),
+    }
+}

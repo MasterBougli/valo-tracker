@@ -83,10 +83,16 @@ impl RemoteApi {
                     backoff *= 2;
                 }
                 s if s.is_success() => return Ok(Some(resp.json().await?)),
-                s => bail!("{endpoint} : HTTP {s}"),
+                s => bail!("{}", tf!("{endpoint} : HTTP {s}", "{endpoint}: HTTP {s}")),
             }
         }
-        bail!("{endpoint} : trop de requêtes, réessaie plus tard")
+        bail!(
+            "{}",
+            tf!(
+                "{endpoint} : trop de requêtes, réessaie plus tard",
+                "{endpoint}: too many requests, try again later"
+            )
+        )
     }
 
     async fn get<T: DeserializeOwned>(&self, url: &str) -> Result<Option<T>> {
@@ -132,7 +138,7 @@ impl RemoteApi {
         let url = format!("{}/core-game/v1/matches/{match_id}", self.glz);
         self.get(&url)
             .await?
-            .ok_or_else(|| anyhow!("la partie en cours est introuvable"))
+            .ok_or_else(|| anyhow!(t!("la partie en cours est introuvable", "the current match was not found")))
     }
 
     /// Pseudos `GameName#TagLine`. N'appeler qu'avec des joueurs non masqués.
@@ -217,7 +223,7 @@ impl RemoteApi {
     pub async fn match_details(&self, match_id: &str) -> Result<MatchDetails> {
         self.match_details_opt(match_id)
             .await?
-            .ok_or_else(|| anyhow!("détails de partie introuvables"))
+            .ok_or_else(|| anyhow!(t!("détails de partie introuvables", "match details not found")))
     }
 
     /// `None` tant que la partie n'est pas encore disponible (juste après sa fin).
@@ -243,20 +249,20 @@ impl RemoteApi {
 
 /// Nom court d'un endpoint pour les messages d'erreur (sans PUUID ni jeton).
 fn describe(url: &str) -> &'static str {
-    const KNOWN: [(&str, &str); 9] = [
-        ("/core-game/v1/players/", "partie en cours"),
-        ("/core-game/v1/matches/", "détails de la partie en cours"),
-        ("/pregame/", "sélection d'agent"),
-        ("/parties/", "groupe"),
-        ("/name-service/", "pseudos"),
-        ("/competitiveupdates", "évolution des RR"),
-        ("/mmr/", "rang"),
-        ("/match-history/", "historique"),
-        ("/match-details/", "détails de partie"),
+    let known: [(&str, &str); 9] = [
+        ("/core-game/v1/players/", t!("partie en cours", "current match")),
+        ("/core-game/v1/matches/", t!("détails de la partie en cours", "current match details")),
+        ("/pregame/", t!("sélection d'agent", "agent select")),
+        ("/parties/", t!("groupe", "party")),
+        ("/name-service/", t!("pseudos", "player names")),
+        ("/competitiveupdates", t!("évolution des RR", "RR changes")),
+        ("/mmr/", t!("rang", "rank")),
+        ("/match-history/", t!("historique", "history")),
+        ("/match-details/", t!("détails de partie", "match details")),
     ];
-    KNOWN
+    known
         .iter()
         .find(|(path, _)| url.contains(path))
         .map(|(_, name)| *name)
-        .unwrap_or("serveurs VALORANT")
+        .unwrap_or(t!("serveurs VALORANT", "VALORANT servers"))
 }

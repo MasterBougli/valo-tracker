@@ -308,10 +308,22 @@ pub struct PlayerMatchStats {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoundResult {
+    /// Numéro de la manche, à partir de 0.
+    #[serde(default)]
+    pub round_num: u32,
     #[serde(default)]
     pub player_stats: Option<Vec<RoundPlayerStats>>,
     #[serde(default)]
     pub winning_team: String,
+    /// « Attacker » ou « Defender », quand le serveur le donne.
+    #[serde(default)]
+    pub winning_team_role: Option<String>,
+    /// « Eliminated », « Bomb detonated », « Bomb defused », « Round timer expired »…
+    #[serde(default)]
+    pub round_result: String,
+    /// « Elimination », « Detonate », « Defuse », « Surrendered »…
+    #[serde(default)]
+    pub round_result_code: String,
     #[serde(default)]
     pub bomb_planter: Option<String>,
     #[serde(default)]
@@ -321,11 +333,27 @@ pub struct RoundResult {
 #[derive(Debug, Deserialize)]
 pub struct RoundPlayerStats {
     pub subject: String,
+    /// Dégâts infligés par ce joueur.
     #[serde(default)]
     pub damage: Option<Vec<DamageEntry>>,
     /// Les kills de ce joueur pendant la manche.
     #[serde(default)]
     pub kills: Option<Vec<KillEvent>>,
+    /// Son équipement au début de la manche.
+    #[serde(default)]
+    pub economy: Option<Economy>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Economy {
+    #[serde(default)]
+    pub loadout_value: u32,
+    /// Arme principale (UUID), vide s'il n'en a pas.
+    #[serde(default)]
+    pub weapon: String,
+    #[serde(default)]
+    pub spent: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -339,6 +367,20 @@ pub struct KillEvent {
     pub round_time: u64,
     #[serde(default)]
     pub assistants: Option<Vec<String>>,
+    /// Ce qui a tué : une arme, une capacité, la spike…
+    #[serde(rename = "finishingDamage", default)]
+    pub finishing_damage: Option<FinishingDamage>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishingDamage {
+    /// « Weapon », « Ability », « Bomb », « Melee »…
+    #[serde(default)]
+    pub damage_type: String,
+    /// UUID de l'arme, ou nom de la capacité.
+    #[serde(default)]
+    pub damage_item: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -374,76 +416,4 @@ pub struct Season {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn incognito_is_read_and_fails_closed() {
-        let json = r#"{
-            "MapID": "/Game/Maps/Ascent/Ascent",
-            "ProvisioningFlow": "Matchmaking",
-            "MatchmakingData": { "QueueID": "competitive", "IsRanked": true },
-            "Players": [
-                { "Subject": "a", "TeamID": "Blue", "CharacterID": "x",
-                  "PlayerIdentity": { "Subject": "a", "Incognito": false, "HideAccountLevel": false },
-                  "IsCoach": false },
-                { "Subject": "b", "TeamID": "Red", "CharacterID": "y",
-                  "PlayerIdentity": { "Subject": "b", "Incognito": true, "HideAccountLevel": true },
-                  "IsCoach": false },
-                { "Subject": "c", "TeamID": "Red", "CharacterID": "z" },
-                { "Subject": "d", "TeamID": "Red", "CharacterID": "w",
-                  "PlayerIdentity": { "Subject": "d" } }
-            ]
-        }"#;
-        let m: CoreGameMatch = serde_json::from_str(json).unwrap();
-        let hidden: Vec<bool> = m.players.iter().map(|p| p.is_incognito()).collect();
-        // a : visible ; b : masqué ; c et d : info absente -> traités comme masqués.
-        assert_eq!(hidden, vec![false, true, true, true]);
-        assert_eq!(m.matchmaking.unwrap().queue_id, "competitive");
-    }
-
-    #[test]
-    fn account_level_respects_hide_flag() {
-        let json = r#"{
-            "Players": [
-                { "Subject": "a", "PlayerIdentity": { "AccountLevel": 25, "HideAccountLevel": false } },
-                { "Subject": "b", "PlayerIdentity": { "AccountLevel": 25, "HideAccountLevel": true } },
-                { "Subject": "c", "PlayerIdentity": { "AccountLevel": 25 } },
-                { "Subject": "d" }
-            ]
-        }"#;
-        let m: CoreGameMatch = serde_json::from_str(json).unwrap();
-        let levels: Vec<Option<u32>> = m.players.iter().map(|p| p.visible_account_level()).collect();
-        // Niveau caché ou drapeau absent : on ne le lit pas.
-        assert_eq!(levels, vec![Some(25), None, None, None]);
-    }
-
-    #[test]
-    fn pregame_reads_only_ally_team() {
-        let json = r#"{
-            "ID": "m1",
-            "MapID": "/Game/Maps/Ascent/Ascent",
-            "QueueID": "competitive",
-            "ProvisioningFlowID": "Matchmaking",
-            "Teams": [{ "TeamID": "Red", "Players": [{ "Subject": "enemy" }] }],
-            "AllyTeam": { "TeamID": "Blue", "Players": [
-                { "Subject": "a", "CharacterID": "x", "CharacterSelectionState": "locked",
-                  "PlayerIdentity": { "Incognito": false, "AccountLevel": 40, "HideAccountLevel": false } },
-                { "Subject": "b", "CharacterID": "y", "CharacterSelectionState": "selected",
-                  "PlayerIdentity": { "Incognito": true } },
-                { "Subject": "c", "CharacterID": "", "CharacterSelectionState": "" }
-            ] },
-            "EnemyTeam": null
-        }"#;
-        let m: PregameMatch = serde_json::from_str(json).unwrap();
-        let team = m.ally_team.unwrap();
-        assert_eq!(team.team_id, "Blue");
-        let summary: Vec<(&str, bool, bool)> = team
-            .players
-            .iter()
-            .map(|p| (p.subject.as_str(), p.is_incognito(), p.is_locked()))
-            .collect();
-        assert_eq!(summary, vec![("a", false, true), ("b", true, false), ("c", true, false)]);
-        assert_eq!(team.players[0].visible_account_level(), Some(40));
-    }
-}
+mod tests;

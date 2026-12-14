@@ -16,14 +16,18 @@ pub enum TrayAction {
 
 pub struct Tray {
     _icon: TrayIcon,
+    show: MenuItem,
+    quit: MenuItem,
+    /// Langue des textes du menu actuellement affichés.
+    english: bool,
     actions: Receiver<TrayAction>,
 }
 
 impl Tray {
     /// À créer sur le thread de la fenêtre (celui qui fait tourner la boucle d'événements).
     pub fn new(ctx: &egui::Context) -> Result<Self> {
-        let show = MenuItem::with_id("show", "Afficher", true, None);
-        let quit = MenuItem::with_id("quit", "Quitter", true, None);
+        let show = MenuItem::with_id("show", t!("Afficher", "Show"), true, None);
+        let quit = MenuItem::with_id("quit", t!("Quitter", "Quit"), true, None);
         let menu = Menu::with_items(&[&show, &quit])?;
         let size = 32;
         let icon = TrayIconBuilder::new()
@@ -60,8 +64,21 @@ impl Tray {
         })));
         Ok(Self {
             _icon: icon,
+            show,
+            quit,
+            english: crate::i18n::english(),
             actions,
         })
+    }
+
+    /// Met les textes du menu dans la langue courante (à appeler à chaque image).
+    pub fn sync_language(&mut self) {
+        let english = crate::i18n::english();
+        if english != self.english {
+            self.english = english;
+            self.show.set_text(t!("Afficher", "Show"));
+            self.quit.set_text(t!("Quitter", "Quit"));
+        }
     }
 
     pub fn next_action(&self) -> Option<TrayAction> {

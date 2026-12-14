@@ -2,11 +2,16 @@
 // (Les tests gardent la console pour afficher leurs résultats.)
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+// En premier : les macros `t!` et `tf!` servent dans tous les modules.
+#[macro_use]
+mod i18n;
 mod advanced;
 mod content;
 mod encounters;
 mod history;
 mod icon;
+mod images;
+mod journal;
 mod platform;
 mod riot;
 mod settings;
@@ -41,6 +46,7 @@ fn main() -> eframe::Result {
         };
         Some(lock)
     };
+    journal::init();
 
     let shared = Shared::default();
     let icon = egui::IconData {
@@ -70,10 +76,21 @@ fn main() -> eframe::Result {
         "Valo Tracker",
         options,
         Box::new(move |cc| {
-            let settings: Settings = cc
+            #[allow(unused_mut)]
+            let mut settings: Settings = cc
                 .storage
                 .and_then(|s| eframe::get_value(s, ui::SETTINGS_KEY))
                 .unwrap_or_default();
+            // Démo en anglais, pour les captures : `$env:VALO_DEMO_LANG="en"`.
+            #[cfg(debug_assertions)]
+            if let Ok(lang) = std::env::var("VALO_DEMO_LANG") {
+                settings.language = if lang == "en" {
+                    i18n::Language::English
+                } else {
+                    i18n::Language::French
+                };
+            }
+            i18n::set(settings.language);
             let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
             let app = ui::TrackerApp::new(cc, shared.clone(), commands, settings.clone());
 
@@ -83,12 +100,16 @@ fn main() -> eframe::Result {
                 if demo == "recap" {
                     // Hors partie : le récap de la dernière partie s'affiche.
                     snap.game = None;
-                    snap.status = "En attente d'une partie…".to_string();
+                    snap.status = t!("En attente d'une partie…", "Waiting for a match…").to_string();
                 }
                 if demo == "pregame" {
                     tracker::demo_agent_select(&mut snap);
                 }
+                if demo == "detail" {
+                    snap.detail = Some(tracker::demo_detail(&snap));
+                }
                 *shared.lock().expect("état partagé") = snap;
+                demo_images(shared.clone(), cc.egui_ctx.clone());
                 return Ok(Box::new(app));
             }
             let ctx = cc.egui_ctx.clone();
@@ -105,6 +126,26 @@ pub fn demo_mode() -> bool {
     cfg!(debug_assertions) && std::env::var_os("VALO_DEMO").is_some()
 }
 
+/// Démo : les vraies images du jeu, téléchargées à côté (dossier de la démo).
+#[cfg(debug_assertions)]
+fn demo_images(shared: Shared, ctx: egui::Context) {
+    std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            return;
+        };
+        runtime.block_on(async {
+            let http = reqwest::Client::new();
+            if let (Ok(content), Some(dir)) = (content::Content::fetch(&http).await, images::dir()) {
+                images::download_missing(&http, &dir, content.images()).await;
+            }
+        });
+        if let Ok(mut s) = shared.lock() {
+            s.images_version += 1;
+        }
+        ctx.request_repaint();
+    });
+}
+
 /// Thread de fond : un petit runtime tokio mono-thread suffit.
 fn run_worker(
     shared: Shared,
@@ -113,6 +154,7 @@ fn run_worker(
     settings: Settings,
 ) {
     let fail = |msg: String| {
+        journal::error(&msg);
         if let Ok(mut s) = shared.lock() {
             s.error = Some(msg);
         }
@@ -123,12 +165,12 @@ fn run_worker(
         .build()
     {
         Ok(rt) => rt,
-        Err(e) => return fail(format!("démarrage impossible : {e}")),
+        Err(e) => return fail(tf!("démarrage impossible : {e}", "cannot start: {e}")),
     };
     let notify_ctx = ctx.clone();
     let notify = Box::new(move || notify_ctx.request_repaint());
     match Tracker::new(shared.clone(), notify, commands, settings) {
         Ok(tracker) => runtime.block_on(tracker.run()),
-        Err(e) => fail(format!("démarrage impossible : {e:#}")),
+        Err(e) => fail(tf!("démarrage impossible : {e:#}", "cannot start: {e:#}")),
     }
 }

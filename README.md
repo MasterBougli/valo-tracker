@@ -4,22 +4,28 @@
 [![Release](https://img.shields.io/github/v/release/MasterBougli/valo-tracker)](https://github.com/MasterBougli/valo-tracker/releases/latest)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
+**Français** · [English](README.en.md)
+
 Petit tracker VALORANT pour Windows, écrit en Rust. Il remplace l'app Overwolf sans sa
 consommation : **un seul fichier `.exe`, 0 % de CPU au repos**, aucune installation.
 
-![Partie en cours](docs/partie-en-cours.png)
+![Valo Tracker : partie en cours, sélection d'agent, historique, progression](docs/demo.gif)
 
 - **Partie en cours** : rang (et celui de l'acte précédent), meilleur rang, K/D/A, %HS, ACS,
   victoires et série en cours de chaque joueur visible, ses stats sur l'agent qu'il joue, les
   groupes probables, et un indicateur « smurf ? » discret.
 - **Sélection d'agent** : les mêmes infos pour ton équipe, tes stats sur la carte et avec ton
-  agent, et un son quand la sélection commence.
+  agent, tes meilleurs agents sur cette carte, et un son quand la sélection commence.
 - **Joueurs déjà croisés** : « était avec toi » ou « était contre toi » à côté d'un joueur que tu
   as déjà rencontré, par exemple dans ta partie d'avant.
 - **Récap de fin de partie** : ta partie comparée à ta moyenne.
-- **Mes parties** : ton historique, avec les RR gagnés ou perdus et le bilan de ta session.
-- **Progression** : ta courbe de RR, tes stats avancées (premiers kills, KAST, clutchs,
-  multi-kills) et tes stats par agent et par carte.
+- **Mes parties** : ton historique, avec les RR gagnés ou perdus, le bilan de ta session, et
+  chaque partie manche par manche.
+- **Progression** : ta courbe de RR, ton objectif de rang (« encore ~4 victoires »), tes
+  tendances, tes stats avancées (premiers kills, KAST, clutchs), par arme, ton économie, et tes
+  stats par agent, par carte et selon l'heure.
+- **Images du jeu** : portraits des agents, insignes de rang, cartes et armes (désactivable).
+- **En français ou en anglais**, au choix dans les paramètres.
 - **Zone de notification**, **raccourci clavier** et **ouverture automatique** au lancement de
   VALORANT.
 
@@ -40,7 +46,10 @@ certificat coûte cher pour un projet gratuit). Clique sur *Informations complé
 
 ### Partie en cours
 
-Toute la partie apparaît dès qu'elle commence (capture ci-dessus).
+![Partie en cours](docs/partie-en-cours.png)
+
+Toute la partie apparaît dès qu'elle commence. En haut, le bandeau de la carte et les rôles de
+chaque équipe (duellistes, initiateurs, contrôleurs, sentinelles).
 
 | Colonne | Contenu |
 |---|---|
@@ -130,13 +139,31 @@ s'affiche aussi sur l'écran d'attente, tant que ta dernière partie date de moi
 
 ![Mes parties](docs/mes-parties.png)
 
+Le liseré à gauche de chaque ligne est vert pour une victoire, rouge pour une défaite.
+
+Le bouton **Manches** d'une partie ouvre son détail, manche par manche : côté, résultat et façon
+dont elle s'est terminée, tes kills et l'arme qui t'a tué, tes dégâts, ton arme et ton
+équipement, et les moments forts (premier kill, clutch, 3K, spike posée…). Seulement **ta**
+ligne : dans une ancienne partie, on ne sait plus qui masquait son nom, donc aucun autre joueur
+n'est affiché. Une requête par partie ouverte. Au-dessus du tableau, une frise résume la partie :
+un carré vert par manche gagnée, rouge par manche perdue.
+
+![Détail d'une partie](docs/detail-partie.png)
+
 ### Progression
 
 Ta courbe de RR sur l'acte en cours (survole-la pour voir chaque partie), ton meilleur rang de
 l'acte, ton rang à la fin de l'acte précédent et ton meilleur rang depuis 2022.
 
-En dessous, tes **stats avancées**, calculées manche par manche, puis tes stats par agent et par
-carte :
+L'**objectif de rang** dit combien de RR il te manque pour le rang suivant, et à peu près combien
+de victoires, d'après tes 20 dernières parties classées. Il s'affiche aussi sur l'écran
+d'attente. Une jauge montre où tu en es entre ton rang et le suivant.
+
+En dessous : tes **tendances** (K/D et ACS de tes 20 dernières parties, avec ta moyenne), tes
+**stats avancées**, tes stats **par arme** et ton **économie**, tes résultats **selon l'heure**
+(matin, après-midi, soir, nuit), puis tes stats par agent et par carte.
+
+Les stats avancées sont calculées manche par manche :
 
 | Stat | Contenu |
 |---|---|
@@ -146,11 +173,25 @@ carte :
 | Multi-kills | Manches à 3, 4 et 5 kills |
 | Spikes | Spikes posées et désamorcées |
 
-Elles sont tirées des détails des parties déjà téléchargés pour ton historique. Après la mise à
-jour vers la 0.3, tes dernières parties sont relues une fois pour les remplir. Elles ne comptent
-que les modes avec spike (pas le combat à mort ni l'escalade).
+À côté, la **répartition de tes tirs** : la part de tes tirs touchés à la tête, au corps et dans
+les jambes, sur une silhouette.
+
+Elles sont tirées des détails des parties déjà téléchargés pour ton historique. Après une mise à
+jour qui en ajoute (0.3, 0.4), tes dernières parties sont relues une fois pour les remplir. Elles
+ne comptent que les modes avec spike (pas le combat à mort ni l'escalade).
+
+- **Par arme** : tes kills avec chaque arme, et ton %HS pendant les manches où c'était ton arme
+  principale (le jeu ne donne pas les tirs arme par arme). Les kills avec une compétence sont à
+  part.
+- **Économie** : ta part de manches gagnées en manche pistolet, en éco (pistolet seulement), en
+  force (pistolet-mitrailleur ou fusil à pompe) et en achat complet (fusil, sniper,
+  mitrailleuse), d'après ton arme principale. Compétition, non classée et Premier seulement :
+  les autres modes ont une économie différente.
+- **Selon l'heure** : l'heure de début de la partie, à l'heure de ton PC.
 
 ![Progression](docs/progression.png)
+
+![Progression : tendances, répartition des tirs, armes, économie](docs/progression-bas.png)
 
 ### Paramètres
 
@@ -169,8 +210,16 @@ que les modes avec spike (pas le combat à mort ni l'escalade).
   toutes les 5 secondes, sans réseau. Décocher l'option l'arrête et le retire du démarrage.
   Si tu déplaces l'exe, décoche puis recoche l'option : le chemin est enregistré dans le
   registre.
-- **Vérifier les mises à jour au démarrage** : une requête à GitHub au lancement. Si une
-  nouvelle version existe, un bandeau propose de la télécharger. Rien ne s'installe tout seul.
+- **Langue** : français ou anglais. Par défaut, celle de Windows.
+- **Afficher les images du jeu** : portraits des agents, insignes de rang, bandeau de la carte,
+  silhouettes des armes et icônes de rôle. Environ 2 Mo téléchargés une seule fois, puis gardés
+  sur ton PC. Décoche pour un affichage en texte seul, sans aucun téléchargement.
+- **Vérifier les mises à jour automatiquement** : une requête à GitHub au lancement, puis toutes
+  les 6 heures tant que l'app est ouverte. L'état est affiché juste en dessous (« À jour,
+  vérifié il y a 10 min »), avec un bouton **Vérifier maintenant**. Si une nouvelle version
+  existe, un bandeau propose de la télécharger. Rien ne s'installe tout seul.
+- **Ouvrir le journal d'erreurs** : ouvre le dossier de `valo-tracker.log`, utile si tu
+  signales un problème. Voir *Confidentialité*.
 
 ## Sur combien de parties sont calculées les stats ?
 
@@ -227,8 +276,18 @@ et l'équipe anti-triche de Riot ont accès à des données qu'aucun tracker ne 
 - **Sélection d'agent** : seule ton équipe est lue, jamais les adversaires.
 - **Groupes probables** : déduits des parties déjà téléchargées pour les stats des joueurs
   visibles. Aucune requête en plus, et un joueur masqué n'y figure jamais.
-- **Mises à jour** : une requête à `api.github.com` au démarrage, avec « valo-tracker » comme
-  seul identifiant. Rien sur toi ni sur tes parties. Désactivable dans les paramètres.
+- **Mises à jour** : une requête à `api.github.com` au démarrage puis toutes les 6 heures, avec
+  « valo-tracker » comme seul identifiant. Rien sur toi ni sur tes parties. Désactivable dans
+  les paramètres.
+- **Détail d'une partie** : seulement ta ligne, aucun autre joueur.
+- **Images du jeu** : téléchargées depuis `media.valorant-api.com`, des fichiers fixes sans
+  rapport avec les joueurs. Toute la liste est prise d'un coup, une seule fois : les requêtes ne
+  disent donc ni quelle carte tu joues, ni avec quels agents. Elles sont gardées dans
+  `%LOCALAPPDATA%\valo-tracker\images`.
+- **Journal d'erreurs** (`%LOCALAPPDATA%\valo-tracker\valo-tracker.log`) : les erreurs et
+  les plantages, pour comprendre un problème. Il reste sur ton PC, rien n'est envoyé. Il ne
+  contient aucun pseudo, et les identifiants (joueurs, parties) et jetons sont masqués avant
+  d'écrire. Il est limité à 512 Ko (l'ancien est gardé à côté).
 - **Cache local** (`%LOCALAPPDATA%\valo-tracker`) :
   - ton historique ne contient que **ta** ligne de chaque partie (tes stats, ton résultat, tes RR) ;
   - pour les joueurs déjà croisés, l'app garde, par partie, l'identifiant interne Riot des
@@ -249,13 +308,14 @@ Mesurée sur une GTX 1060 :
   cours, et toutes les 2 secondes pendant la sélection d'agent.
 - **RAM** : 70 à 120 Mo selon les mesures, dont l'essentiel vient du pilote OpenGL de NVIDIA
   chargé dans le processus.
-- **Exe** : 10 Mo.
+- **Exe** : 11 Mo.
 - **Ouverture automatique** : le programme de surveillance occupe environ 13 Mo et ne fait aucune
   requête réseau.
 
 ## Compiler
 
-Il faut [Rust](https://rustup.rs) (édition 2024) sur Windows.
+Il faut [Rust](https://rustup.rs) (édition 2024) sur Windows, avec les outils de compilation
+C++ de Visual Studio (le kit Windows fournit `rc.exe`, qui met l'icône et la version dans l'exe).
 
 ```powershell
 cargo build --release
@@ -271,19 +331,27 @@ Trois tests manuels interrogent le vrai Riot Client (il doit être lancé). Ils 
 pseudos ni jetons :
 
 ```powershell
-cargo test -- --ignored --nocapture
+cargo test live_ -- --ignored --nocapture
+```
+
+L'icône de l'exe (`assets/valo-tracker.ico`) est générée à partir du dessin de `src/icon.rs` :
+
+```powershell
+cargo test write_ico -- --ignored
 ```
 
 Aperçu de l'interface avec de fausses données (version debug seulement). `VALO_DEMO` choisit
-la vue : `live`, `pregame`, `recap`, `history`, `progress` ou `settings`. La démo tourne à côté
-d'un Valo Tracker déjà lancé, avec ses propres réglages : elle ne touche pas aux tiens.
+la vue : `live`, `pregame`, `recap`, `history`, `detail`, `progress` ou `settings`, et
+`VALO_DEMO_LANG="en"` la met en anglais. La démo tourne à côté d'un Valo Tracker déjà lancé,
+avec ses propres réglages : elle ne touche pas aux tiens.
 
 ```powershell
 $env:VALO_DEMO="progress"; cargo run
 ```
 
-Pousser un tag `v*` (par exemple `v0.2.0`) compile l'exe sur GitHub Actions et publie une
-release avec.
+Pousser un tag `v*` (par exemple `v0.4.0`) compile l'exe sur GitHub Actions et publie une
+release avec. Son texte est la section du même numéro dans [CHANGELOG.md](CHANGELOG.md) : le
+tag échoue tout de suite si elle manque.
 
 ## Comment ça marche
 
@@ -296,8 +364,9 @@ release avec.
 | Ton groupe, pour ne pas signaler tes amis | Serveur GLZ (`parties`) |
 | Pseudos, rangs, historique, détails des parties, RR | Serveur PD (`name-service`, `mmr`, `match-history`, `match-details`, `competitiveupdates`) |
 | Dates des actes (rang de l'acte précédent) | Serveur shared (`content-service`) |
-| Noms des agents et des cartes | valorant-api.com (données statiques, rien sur les joueurs) |
-| Nouvelle version | api.github.com (une requête au démarrage, désactivable) |
+| Noms des agents, des cartes et des armes | valorant-api.com (données statiques, rien sur les joueurs) |
+| Images des agents, rangs, cartes, armes et rôles | media.valorant-api.com (une seule fois, désactivable) |
+| Nouvelle version | api.github.com (au démarrage puis toutes les 6 heures, désactivable) |
 
 Les détails de partie sont gardés en mémoire pendant la session : des coéquipiers d'un même
 groupe ne les téléchargent qu'une fois. En cas de limite de requêtes (HTTP 429), l'app attend puis
@@ -314,13 +383,35 @@ réessaie. L'historique perso se met à jour hors partie, pour ne pas ralentir l
 
 ## Structure
 
+Chaque module garde ses tests dans un fichier à part (`src/history/tests.rs`…).
+
 ```
 src/
   main.rs          démarrage : fenêtre, instance unique, mode --watch
-  tracker.rs       boucle de fond : sélection d'agent, partie en cours, récap, historique perso
+  tracker/         boucle de fond
+    mod.rs           le cycle : quoi charger, quand
+    snapshot.rs      l'état partagé avec la fenêtre
+    live.rs          sélection d'agent et partie en cours
+    own.rs           ton historique, le récap, le détail d'une partie
+    update.rs        nouvelle version sur GitHub
+    assets.rs        téléchargement des images du jeu
+    demo.rs          fausses données (captures d'écran)
+  ui/              fenêtre egui
+    mod.rs           onglets, bandeaux, raccourci
+    live.rs          tableau des joueurs, carte de la sélection d'agent
+    my_matches.rs    Mes parties
+    detail.rs        une partie manche par manche
+    progress.rs      Progression
+    insights.rs      objectif de rang, tendances, armes, économie, heure
+    chart.rs         courbe de RR, petites courbes, jauges et barres
+    pictures.rs      images du jeu (agents, rangs, cartes, armes, rôles)
+    settings_tab.rs  Paramètres
+    badges.rs, recap.rs, widgets.rs
+  i18n.rs          français ou anglais (t!, tf!)
+  images.rs        images du jeu : noms de fichiers, téléchargement
+  journal.rs       journal d'erreurs local
   encounters.rs    joueurs déjà croisés
-  advanced.rs      stats avancées manche par manche (premiers kills, KAST, clutchs…)
-  ui.rs            onglets egui et courbe de RR
+  advanced.rs      manche par manche : premiers kills, KAST, clutchs, armes, économie
   stats.rs         KDA, %HS, ACS, victoires, séries, groupes probables, rangs
   history.rs       tes parties, courbe de RR, session, cache disque
   smurf.rs         indicateur « smurf ? »
@@ -337,5 +428,6 @@ src/
 
 ## Licence
 
-[MIT](LICENSE). Valo Tracker n'est ni approuvé ni soutenu par Riot Games. VALORANT est une
-marque de Riot Games, Inc.
+[MIT](LICENSE) pour le code. Valo Tracker n'est ni approuvé ni soutenu par Riot Games. VALORANT
+est une marque de Riot Games, Inc. Les images du jeu (agents, rangs, cartes, armes) appartiennent
+à Riot Games : elles ne sont pas dans ce dépôt, l'app les télécharge depuis valorant-api.com.

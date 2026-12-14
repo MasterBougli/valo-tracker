@@ -49,18 +49,4 @@ fn segment_distance(p: (f32, f32), seg: ((f32, f32), (f32, f32)), size: f32) -> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn icon_shape() {
-        let size = 32;
-        let px = rgba(size);
-        assert_eq!(px.len(), (size * size * 4) as usize);
-        let at = |x: u32, y: u32| &px[((y * size + x) * 4) as usize..][..4];
-        assert_eq!(at(0, 0)[3], 0, "coin transparent");
-        assert_eq!(at(16, 4)[3], 255, "fond opaque");
-        assert_eq!(at(16, 4)[..3], [255, 70, 85], "fond rouge");
-        assert_eq!(at(16, 23)[..3], [255, 255, 255], "pointe du V blanche");
-    }
-}
+mod tests;

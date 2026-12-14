@@ -14,7 +14,7 @@ use std::time::Duration;
 fn local_app_data() -> Result<PathBuf> {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .ok_or_else(|| anyhow!("variable LOCALAPPDATA introuvable"))
+        .ok_or_else(|| anyhow!(t!("variable LOCALAPPDATA introuvable", "LOCALAPPDATA variable not found")))
 }
 
 /// Contenu du lockfile écrit par le Riot Client quand il tourne.
@@ -31,7 +31,7 @@ impl Lockfile {
         match std::fs::read_to_string(&path) {
             Ok(s) => Self::parse(&s).map(Some),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e).with_context(|| format!("lecture de {}", path.display())),
+            Err(e) => Err(e).with_context(|| tf!("lecture de {}", "reading {}", path.display())),
         }
     }
 
@@ -40,14 +40,14 @@ impl Lockfile {
         // On découpe par la droite : le nom du processus pourrait contenir des ':'.
         let mut parts = s.trim().rsplitn(4, ':');
         let _protocol = parts.next();
-        let password = parts.next().ok_or_else(|| anyhow!("lockfile invalide"))?;
+        let password = parts.next().ok_or_else(|| anyhow!(t!("lockfile invalide", "invalid lockfile")))?;
         let port = parts
             .next()
-            .ok_or_else(|| anyhow!("lockfile invalide"))?
+            .ok_or_else(|| anyhow!(t!("lockfile invalide", "invalid lockfile")))?
             .parse()
-            .context("port du lockfile invalide")?;
+            .context(t!("port du lockfile invalide", "invalid lockfile port"))?;
         if parts.next().is_none() {
-            bail!("lockfile invalide");
+            bail!(t!("lockfile invalide", "invalid lockfile"));
         }
         Ok(Self {
             port,
@@ -112,10 +112,10 @@ impl LocalApi {
             .header(AUTHORIZATION, &self.auth)
             .send()
             .await
-            .context("Riot Client injoignable")?;
+            .context(t!("Riot Client injoignable", "Riot Client unreachable"))?;
         let status = resp.status();
         if !status.is_success() {
-            bail!("Riot Client {path} : HTTP {status}");
+            bail!("{}", tf!("Riot Client {path} : HTTP {status}", "Riot Client {path}: HTTP {status}"));
         }
         Ok(resp.json().await?)
     }
@@ -207,44 +207,4 @@ pub fn client_version_from_log(log: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_lockfile() {
-        let lock = Lockfile::parse("Riot Client:12345:54321:s3cr3t:https\n").unwrap();
-        assert_eq!(lock.port, 54321);
-        assert_eq!(lock.password, "s3cr3t");
-        assert!(Lockfile::parse("garbage").is_err());
-    }
-
-    #[test]
-    fn deployment_from_args() {
-        let args = vec![
-            "-ares-deployment=br".to_string(),
-            "-config-endpoint=https://shared.na.a.pvp.net".to_string(),
-        ];
-        let dep = Deployment::from_launch_args(&args).unwrap();
-        assert_eq!(dep.region, "br");
-        assert_eq!(dep.shard, "na");
-        assert_eq!(Deployment::from_launch_args(&[]), None);
-    }
-
-    #[test]
-    fn deployment_from_region_maps_shards() {
-        assert_eq!(Deployment::from_region("latam").shard, "na");
-        assert_eq!(Deployment::from_region("eu").shard, "eu");
-    }
-
-    #[test]
-    fn env_from_log() {
-        let log = "[2026.12.13] LogShooter: CI server version: release-13.11-shipping-8-6022148\n\
-                   foo https://glz-eu-1.eu.a.pvp.net/session bar\n";
-        assert_eq!(
-            client_version_from_log(log).as_deref(),
-            Some("release-13.11-shipping-8-6022148")
-        );
-        let dep = Deployment::from_log(log).unwrap();
-        assert_eq!((dep.region.as_str(), dep.shard.as_str()), ("eu", "eu"));
-    }
-}
+mod tests;

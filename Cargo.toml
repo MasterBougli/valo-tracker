@@ -1,6 +1,6 @@
 [package]
 name = "valo-tracker"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Tracker VALORANT léger : partie en cours, historique, progression en RR"
 license = "MIT"
@@ -12,6 +12,7 @@ base64 = "0.23.1"
 # Rendu OpenGL (glow) uniquement : plus léger que wgpu, suffisant pour un tableau.
 eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts", "persistence"] }
 futures = "0.3.34"
+image = { version = "0.25", default-features = false, features = ["png"] }
 regex = "1.13.2"
 # native-tls = pile TLS de Windows (SChannel), rien à compiler en plus.
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls"] }
@@ -19,9 +20,15 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", features = ["macros", "rt", "sync", "time"] }
 tray-icon = "0.28"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_Security", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Threading", "Win32_System_Time", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_Security", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 lto = true
 codegen-units = 1
 strip = true
+
+[dev-dependencies]
+png = "0.18"
+
+[build-dependencies]
+winresource = "0.1.34"

@@ -1,5 +1,6 @@
 //! Réglages de l'utilisateur, sauvegardés par eframe entre deux lancements.
 
+use crate::i18n::Language;
 use serde::{Deserialize, Serialize};
 
 /// Mode de jeu utilisé pour filtrer les parties.
@@ -31,10 +32,10 @@ impl QueueFilter {
 
     pub fn label(self) -> &'static str {
         match self {
-            QueueFilter::Competitive => "Compétition",
-            QueueFilter::Unrated => "Non classée",
+            QueueFilter::Competitive => t!("Compétition", "Competitive"),
+            QueueFilter::Unrated => t!("Non classée", "Unrated"),
             QueueFilter::Swiftplay => "Swiftplay",
-            QueueFilter::All => "Tous les modes",
+            QueueFilter::All => t!("Tous les modes", "All modes"),
         }
     }
 
@@ -62,9 +63,9 @@ impl ToggleKey {
 
     pub fn label(self) -> &'static str {
         match self {
-            ToggleKey::Off => "Aucun",
-            ToggleKey::CtrlShiftF9 => "Ctrl + Maj + F9",
-            ToggleKey::CtrlShiftF10 => "Ctrl + Maj + F10",
+            ToggleKey::Off => t!("Aucun", "None"),
+            ToggleKey::CtrlShiftF9 => t!("Ctrl + Maj + F9", "Ctrl + Shift + F9"),
+            ToggleKey::CtrlShiftF10 => t!("Ctrl + Maj + F10", "Ctrl + Shift + F10"),
             ToggleKey::CtrlAltV => "Ctrl + Alt + V",
         }
     }
@@ -107,6 +108,10 @@ pub struct Settings {
     pub toggle_key: ToggleKey,
     /// Une requête à GitHub au démarrage pour savoir s'il y a une nouvelle version.
     pub check_updates: bool,
+    /// Langue de l'interface (au premier lancement : celle de Windows).
+    pub language: Language,
+    /// Portraits d'agents, insignes de rang, cartes, armes : téléchargés une fois.
+    pub show_images: bool,
 }
 
 impl Default for Settings {
@@ -124,27 +129,11 @@ impl Default for Settings {
             // Rarement pris ailleurs (Ctrl + Alt + V est le collage spécial d'Office).
             toggle_key: ToggleKey::CtrlShiftF9,
             check_updates: true,
+            language: Language::system(),
+            show_images: true,
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_fields_take_defaults() {
-        let s: Settings = serde_json::from_str(r#"{ "compact": true }"#).unwrap();
-        assert!(s.compact);
-        assert_eq!(s.live_matches, 5);
-        assert_eq!(s.live_queue, QueueFilter::Competitive);
-    }
-
-    #[test]
-    fn queue_filter() {
-        assert!(QueueFilter::All.accepts("deathmatch"));
-        assert!(QueueFilter::Competitive.accepts("competitive"));
-        assert!(!QueueFilter::Competitive.accepts("unrated"));
-        assert_eq!(QueueFilter::All.api_value(), None);
-    }
-}
+mod tests;
