@@ -32,15 +32,20 @@ pub(super) fn rr_chart(ui: &mut Ui, points: &[RrPoint]) {
     let last = points[points.len() - 1];
     let end_text = rank_text(last.tier, last.rr);
     let end_galley = painter.layout_no_wrap(end_text, font.clone(), text_color);
-    let plot = Rect::from_min_max(
-        rect.min + vec2(86.0, 8.0),
-        rect.max - vec2(end_galley.size().x + 18.0, 20.0),
-    );
 
     let min_v = points.iter().map(|p| p.value).min().unwrap_or(0);
     let max_v = points.iter().map(|p| p.value).max().unwrap_or(0);
     let lo = (min_v / 100) * 100;
     let hi = (max_v / 100 + 1) * 100;
+    // La marge de gauche suit le nom de bande le plus long (« Immortel+ 300 RR »).
+    let labels_width = (lo..hi)
+        .step_by(100)
+        .map(|base| painter.layout_no_wrap(band_label(base), font.clone(), weak).size().x)
+        .fold(0.0, f32::max);
+    let plot = Rect::from_min_max(
+        rect.min + vec2((labels_width + 16.0).max(86.0), 8.0),
+        rect.max - vec2(end_galley.size().x + 18.0, 20.0),
+    );
     let n = points.len();
     let x_of = |i: usize| plot.left() + i as f32 / (n - 1) as f32 * plot.width();
     let y_of = |v: i64| plot.bottom() - (v - lo) as f32 / (hi - lo) as f32 * plot.height();

@@ -135,7 +135,9 @@ impl TrackerApp {
         // Une seule grille pour que les colonnes des deux équipes restent alignées.
         egui::Grid::new("players")
             .num_columns(columns.len())
-            .spacing([16.0, 6.0])
+            // Assez serré pour que les rangs longs (« Immortel 3 · 316 RR ») tiennent
+            // dans la fenêtre par défaut.
+            .spacing([12.0, 6.0])
             .min_col_width(32.0)
             .show(ui, |ui| {
                 for (title, rows) in sections.iter().filter(|(_, rows)| !rows.is_empty()) {

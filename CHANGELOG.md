@@ -2,6 +2,19 @@
 
 Chaque section devient le texte de la release GitHub du même numéro.
 
+## [0.4.1] - à venir
+
+- **Immortel et Radiant** : les noms de rang ne sont plus coupés à gauche de la
+  courbe de RR, et le tableau de la partie en cours tient dans la fenêtre même
+  avec des rangs longs.
+
+<details><summary>English</summary>
+
+- **Immortal and Radiant**: rank names are no longer cut off on the left of the
+  RR curve, and the live match table fits in the window even with long ranks.
+
+</details>
+
 ## [0.4.0] - 2026-12-14
 
 - **Progression** : objectif de rang (« encore ~4 victoires pour Argent 2 »),

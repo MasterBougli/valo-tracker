@@ -53,7 +53,7 @@ chaque équipe (duellistes, initiateurs, contrôleurs, sentinelles).
 
 | Colonne | Contenu |
 |---|---|
-| Rang | Rang actuel dans l'acte en cours, avec les RR. Pour un joueur pas encore classé dans l'acte : son rang à la fin de son dernier acte (« avant : Or 1 ») |
+| Rang | Rang actuel dans l'acte en cours, avec les RR. Pour un joueur pas encore classé dans l'acte : son rang à la fin de son dernier acte (« avant : Immortel 1 ») |
 | Meilleur | Meilleur rang atteint dans l'acte, et « max » suivi du meilleur rang depuis 2022 s'il est plus haut. « caché » si le joueur masque son badge d'acte |
 | K / D / A, K/D, %HS, ACS | Moyennes sur ses dernières parties |
 | Victoires | Part de victoires sur ces mêmes parties, et la série en cours à partir de 3 (« 3 V », « 4 D ») |
@@ -157,7 +157,9 @@ l'acte, ton rang à la fin de l'acte précédent et ton meilleur rang depuis 202
 
 L'**objectif de rang** dit combien de RR il te manque pour le rang suivant, et à peu près combien
 de victoires, d'après tes 20 dernières parties classées. Il s'affiche aussi sur l'écran
-d'attente. Une jauge montre où tu en es entre ton rang et le suivant.
+d'attente. Une jauge montre où tu en es entre ton rang et le suivant. L'objectif et la jauge
+s'arrêtent à Ascendant 3 : à partir d'Immortel, les rangs ne se jouent plus par paliers de
+100 RR.
 
 En dessous : tes **tendances** (K/D et ACS de tes 20 dernières parties, avec ta moyenne), tes
 **stats avancées**, tes stats **par arme** et ton **économie**, tes résultats **selon l'heure**

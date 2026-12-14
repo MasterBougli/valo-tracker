@@ -82,19 +82,25 @@ pub fn demo_snapshot() -> Snapshot {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (seed >> 33) % max.max(1)
     };
-    let mut rr_total: i64 = 680;
+    // Un joueur Immortel : à ce niveau les RR s'accumulent au lieu de repartir
+    // de 0 à chaque rang. Paliers pris pour la démo (en vrai, ils dépendent de la région).
+    let tier = |total: i64| match total {
+        ..100 => 24,
+        100..200 => 25,
+        _ => 26,
+    };
+    let mut rr_total: i64 = 230;
     let mut matches = Vec::new();
     for i in (0..40u64).rev() {
-        let won = next(100) < 52;
+        let won = next(100) < 58;
         let competitive = next(100) < 75;
-        let kills = 8 + next(18) as u32;
-        let deaths = 10 + next(9) as u32;
+        let kills = 11 + next(15) as u32;
+        let deaths = 11 + next(8) as u32;
         let earned = if won { 14 + next(10) as i64 } else { -(12 + next(9) as i64) };
         let before = rr_total;
         if competitive {
             rr_total = (rr_total + earned).max(0);
         }
-        let tier = |total: i64| 3 + (total / 100) as u32;
         let (mine, theirs) = if won { (13, 5 + next(8) as u32) } else { (5 + next(8) as u32, 13) };
         let ago = if i < 5 { 1_200_000 + i * 2_700_000 } else { i * 18_000_000 };
         let clutches = next(4) as u32;
@@ -178,16 +184,16 @@ pub fn demo_snapshot() -> Snapshot {
                 score: kills * 230,
                 rounds: mine + theirs,
                 damage: f64::from(kills) * 145.0,
-                headshots: 3 + next(8) as u32,
-                bodyshots: 30 + next(25) as u32,
-                legshots: next(6) as u32,
+                headshots: 9 + next(9) as u32,
+                bodyshots: 30 + next(20) as u32,
+                legshots: next(5) as u32,
                 won,
             },
             rr: competitive.then(|| RrChange {
                 tier_before: tier(before),
                 tier_after: tier(rr_total),
-                rr_before: before % 100,
-                rr_after: rr_total % 100,
+                rr_before: before,
+                rr_after: rr_total,
                 earned,
             }),
             advanced: Some(advanced),
@@ -203,6 +209,14 @@ pub fn demo_snapshot() -> Snapshot {
         .expect("au moins une partie classée");
     let baseline = history::baseline(&matches, &last, RECAP_BASELINE);
     let current = last.rr.expect("partie classée");
+    let own_rank = Rank {
+        tier: current.tier_after,
+        ranked_rating: current.rr_after,
+        peak_tier: matches.iter().filter_map(|m| m.rr).map(|r| r.tier_after).max(),
+        peak_hidden: false,
+        previous_tier: Some(25),
+        career_peak: Some(27),
+    };
     // Croisés : un coéquipier de ta partie d'avant, un adversaire d'il y a quelques jours.
     let met = |m: &OwnMatch, with: u32, against: u32, ally: bool, previous_game: bool| Met {
         with,
@@ -214,15 +228,15 @@ pub fn demo_snapshot() -> Snapshot {
         previous_game,
     };
     let mut players = vec![
-        row("Blue", "Jett", Some("Moi#EUW"), Some(87), Some(rank(9, 78, Some(10), Some(9), Some(11))), stats("jett", "VDDVD", 59, 67, 27, 34, 520)),
-        row("Blue", "Sova", Some("Coéquipier#1234"), Some(212), Some(rank(14, 52, None, None, None)), stats("sova", "VVVDD", 82, 70, 31, 110, 380)),
+        row("Blue", "Jett", Some("Moi#EUW"), Some(287), Some(own_rank), stats("jett", "VVDVD", 96, 80, 24, 150, 380)),
+        row("Blue", "Sova", Some("Coéquipier#1234"), Some(412), Some(rank(27, 583, None, None, None)), stats("sova", "VVVDD", 88, 74, 41, 140, 400)),
         row("Blue", "Omen", None, None, None, Load::Hidden),
-        row("Blue", "Killjoy", Some("Nouveau#FR"), Some(23), Some(rank(0, 0, None, Some(12), Some(13))), stats("killjoy", "", 0, 0, 0, 0, 0)),
-        row("Blue", "Sage", Some("Lent#EUW"), None, Some(rank(10, 5, Some(11), Some(10), Some(12))), Load::Pending),
-        row("Red", "Raze", Some("Adversaire#EUW"), Some(301), Some(rank(21, 34, Some(22), Some(20), Some(22))), stats("raze", "DDDVV", 101, 64, 22, 160, 300)),
+        row("Blue", "Killjoy", Some("Nouveau#FR"), Some(153), Some(rank(0, 0, None, Some(24), Some(25))), stats("killjoy", "", 0, 0, 0, 0, 0)),
+        row("Blue", "Sage", Some("Lent#EUW"), None, Some(rank(25, 145, Some(26), Some(25), Some(27))), Load::Pending),
+        row("Red", "Raze", Some("Adversaire#EUW"), Some(301), Some(rank(27, 612, Some(27), Some(26), Some(27))), stats("raze", "DDDVV", 110, 72, 22, 170, 330)),
         row("Red", "Reyna", None, None, None, Load::Hidden),
-        row("Red", "Cypher", Some("Fusée#EUW"), Some(18), Some(rank(11, 40, Some(11), None, Some(11))), stats("cypher", "VVVVV", 118, 52, 30, 150, 240)),
-        row("Red", "Breach", Some("Erreur#EUW"), Some(140), Some(rank(17, 90, Some(18), Some(17), Some(19))), Load::Failed("historique : HTTP 503".to_string())),
+        row("Red", "Cypher", Some("Fusée#EUW"), Some(18), Some(rank(20, 40, Some(20), None, Some(20))), stats("cypher", "VVVVV", 128, 55, 30, 190, 280)),
+        row("Red", "Breach", Some("Erreur#EUW"), Some(140), Some(rank(26, 290, Some(27), Some(26), Some(27))), Load::Failed("historique : HTTP 503".to_string())),
         row("Red", "Viper", None, None, None, Load::Hidden),
     ];
     players[1].met = Some(met(&matches[0], 1, 0, true, true));
@@ -254,14 +268,7 @@ pub fn demo_snapshot() -> Snapshot {
             loading: false,
             error: None,
             matches: Arc::new(matches),
-            rank: Some(Rank {
-                tier: current.tier_after,
-                ranked_rating: current.rr_after,
-                peak_tier: Some(current.tier_after + 1),
-                peak_hidden: false,
-                previous_tier: Some(current.tier_after.saturating_sub(1)),
-                career_peak: Some(current.tier_after + 2),
-            }),
+            rank: Some(own_rank),
             act: Some("demo-act".to_string()),
         },
         content: Arc::new(Content::demo()),

@@ -51,7 +51,7 @@ The whole match shows up as soon as it starts. At the top, the map banner and ea
 
 | Column | Content |
 |---|---|
-| Rank | Current rank in the current act, with RR. For a player not ranked yet this act: their rank at the end of their last act ("before: Gold 1") |
+| Rank | Current rank in the current act, with RR. For a player not ranked yet this act: their rank at the end of their last act ("before: Immortal 1") |
 | Peak | Best rank reached this act, and "max" followed by the best rank since 2022 if it is higher. "hidden" if the player hides their act badge |
 | K / D / A, K/D, HS%, ACS | Averages over their last matches |
 | Wins | Win rate over those same matches, and the current streak from 3 on ("3 W", "4 L") |
@@ -152,7 +152,8 @@ rank at the end of the previous act and your best rank since 2022.
 
 The **rank goal** tells you how many RR you are missing for the next rank, and roughly how many
 wins, based on your last 20 Competitive matches. It also shows on the waiting screen. A gauge
-shows where you stand between your rank and the next one.
+shows where you stand between your rank and the next one. The goal and the gauge stop at
+Ascendant 3: from Immortal up, ranks are no longer 100 RR steps.
 
 Below: your **trends** (K/D and ACS over your last 20 matches, with your average), your
 **advanced stats**, your stats **per weapon** and your **economy**, your results **by time of
