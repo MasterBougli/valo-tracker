@@ -2,7 +2,9 @@
 // (Les tests gardent la console pour afficher leurs résultats.)
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+mod advanced;
 mod content;
+mod encounters;
 mod history;
 mod icon;
 mod platform;
@@ -29,9 +31,15 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     // Une seule fenêtre : un deuxième lancement réaffiche la première.
-    let Some(_single_instance) = platform::NamedMutex::acquire(platform::GUI_MUTEX) else {
-        platform::request_show();
-        return Ok(());
+    // (La démo tourne à côté, sans toucher à l'instance lancée.)
+    let _single_instance = if demo_mode() {
+        None
+    } else {
+        let Some(lock) = platform::NamedMutex::acquire(platform::GUI_MUTEX) else {
+            platform::request_show();
+            return Ok(());
+        };
+        Some(lock)
     };
 
     let shared = Shared::default();
@@ -42,16 +50,21 @@ fn main() -> eframe::Result {
     };
     let viewport = egui::ViewportBuilder::default()
         .with_title("Valo Tracker")
-        .with_inner_size([960.0, 580.0])
+        .with_inner_size([1100.0, 600.0])
         .with_min_inner_size([660.0, 320.0])
         .with_icon(icon);
     // Démo : la fenêtre ne prend pas le focus (captures d'écran en arrière-plan).
     #[cfg(debug_assertions)]
     let viewport = viewport.with_active(std::env::var_os("VALO_DEMO").is_none());
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport,
         ..Default::default()
     };
+    if demo_mode() {
+        // Réglages par défaut, enregistrés à part : les tiens ne bougent pas.
+        options.persistence_path =
+            Some(std::env::temp_dir().join("valo-tracker-demo").join("app.ron"));
+    }
 
     eframe::run_native(
         "Valo Tracker",
@@ -72,6 +85,9 @@ fn main() -> eframe::Result {
                     snap.game = None;
                     snap.status = "En attente d'une partie…".to_string();
                 }
+                if demo == "pregame" {
+                    tracker::demo_agent_select(&mut snap);
+                }
                 *shared.lock().expect("état partagé") = snap;
                 return Ok(Box::new(app));
             }
@@ -82,6 +98,11 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// `$env:VALO_DEMO` : fausses données, version debug seulement.
+pub fn demo_mode() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("VALO_DEMO").is_some()
 }
 
 /// Thread de fond : un petit runtime tokio mono-thread suffit.

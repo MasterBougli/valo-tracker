@@ -1,13 +1,17 @@
 //! Fenêtre : onglets Partie en cours, Mes parties, Progression et Paramètres.
 //! Ne se redessine que quand les données changent ou que la souris bouge.
 
+use crate::advanced::AdvancedLine;
 use crate::content::{Content, queue_name, tier_group, tier_name};
-use crate::history::{self, OwnMatch, Outcome, RrChange, RrPoint};
+use crate::encounters::Met;
+use crate::history::{self, OwnMatch, Outcome, RrChange, RrPoint, Session};
 use crate::platform;
-use crate::settings::{HISTORY_CHOICES, LIVE_MATCH_CHOICES, QueueFilter, Settings};
+use crate::settings::{HISTORY_CHOICES, LIVE_MATCH_CHOICES, QueueFilter, Settings, ToggleKey};
 use crate::smurf;
-use crate::stats::{Aggregate, Rank};
-use crate::tracker::{Command, GameView, Load, OwnView, PlayerRow, Recap, Shared, Snapshot};
+use crate::stats::{Aggregate, PlayerStats, Rank};
+use crate::tracker::{
+    Command, GameView, Load, OwnView, Phase, PlayerRow, Recap, Shared, Snapshot,
+};
 use crate::tray::{Tray, TrayAction};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Ui,
@@ -25,12 +29,17 @@ const ERROR: Color32 = Color32::from_rgb(230, 90, 90);
 const WIN: Color32 = Color32::from_rgb(90, 190, 120);
 const LOSS: Color32 = Color32::from_rgb(230, 90, 90);
 const SMURF: Color32 = Color32::from_rgb(240, 160, 60);
+/// Badge « était avec / contre toi ».
+const MET: Color32 = Color32::from_rgb(110, 200, 215);
+/// Badge « groupe ».
+const GROUP: Color32 = Color32::from_rgb(180, 160, 235);
+const RELEASES_URL: &str = "https://github.com/MasterBougli/valo-tracker/releases/latest";
 /// Couleur de la courbe de RR (contraste ≥ 3:1 sur le fond sombre).
 const SERIES: Color32 = Color32::from_rgb(0x33, 0x8c, 0xed);
 const MAX_HISTORY_ROWS: usize = 100;
 
 const FULL_COLUMNS: [&str; 10] = [
-    "Agent", "Joueur", "Rang", "Meilleur", "K / D / A", "K/D", "%HS", "ACS", "Victoires", "Parties",
+    "Agent", "Joueur", "Rang", "Meilleur", "K / D / A", "K/D", "%HS", "ACS", "Victoires", "Sur l'agent",
 ];
 const COMPACT_COLUMNS: [&str; 5] = ["Agent", "Joueur", "Rang", "K/D", "%HS"];
 
@@ -57,6 +66,14 @@ pub struct TrackerApp {
     hidden: bool,
     quitting: bool,
     applied_on_top: Option<bool>,
+    /// Raccourci clavier actif, et celui demandé la dernière fois.
+    hotkey: Option<platform::Hotkey>,
+    hotkey_applied: Option<ToggleKey>,
+    hotkey_error: Option<String>,
+    toggle_requested: Arc<AtomicBool>,
+    /// Sélection d'agent déjà signalée (une seule alerte par sélection).
+    alerted_pregame: Option<String>,
+    update_dismissed: bool,
 }
 
 impl TrackerApp {
@@ -72,11 +89,13 @@ impl TrackerApp {
 
         // Un deuxième lancement (ou le programme de surveillance) demande de s'afficher.
         let show_requested = Arc::new(AtomicBool::new(false));
-        let (flag, wake) = (show_requested.clone(), ctx.clone());
-        platform::listen_show_requests(move || {
-            flag.store(true, Ordering::Relaxed);
-            wake.request_repaint();
-        });
+        if !crate::demo_mode() {
+            let (flag, wake) = (show_requested.clone(), ctx.clone());
+            platform::listen_show_requests(move || {
+                flag.store(true, Ordering::Relaxed);
+                wake.request_repaint();
+            });
+        }
 
         // Démo : onglet de départ (`$env:VALO_DEMO="progress"`), version debug seulement.
         #[cfg(debug_assertions)]
@@ -103,6 +122,73 @@ impl TrackerApp {
             hidden: false,
             quitting: false,
             applied_on_top: None,
+            hotkey: None,
+            hotkey_applied: None,
+            hotkey_error: None,
+            toggle_requested: Arc::new(AtomicBool::new(false)),
+            alerted_pregame: None,
+            update_dismissed: false,
+        }
+    }
+
+    /// (Ré)enregistre le raccourci clavier quand le réglage change.
+    fn apply_hotkey(&mut self, ctx: &egui::Context) {
+        let wanted = self.settings.toggle_key;
+        if self.hotkey_applied == Some(wanted) {
+            return;
+        }
+        self.hotkey_applied = Some(wanted);
+        // L'ancien d'abord : il libère la combinaison.
+        self.hotkey = None;
+        self.hotkey_error = None;
+        // La démo ne prend pas de raccourci à l'app lancée à côté.
+        let Some((mods, key)) = wanted.binding().filter(|_| !crate::demo_mode()) else {
+            return;
+        };
+        let (flag, wake) = (self.toggle_requested.clone(), ctx.clone());
+        match platform::Hotkey::register(mods, key, move || {
+            flag.store(true, Ordering::Relaxed);
+            wake.request_repaint();
+        }) {
+            Ok(h) => self.hotkey = Some(h),
+            Err(e) => self.hotkey_error = Some(format!("{e:#}")),
+        }
+    }
+
+    /// Raccourci : affiche la fenêtre si elle est cachée ou derrière, sinon la cache.
+    fn toggle_window(&mut self, ctx: &egui::Context) {
+        let minimized = ctx.input(|i| i.viewport().minimized).unwrap_or(false);
+        let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
+        if self.hidden || minimized || !focused {
+            self.show_window(ctx);
+        } else if self.tray.is_some() {
+            self.hide_window(ctx);
+        } else {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+        }
+    }
+
+    /// Son et barre des tâches qui clignote, une fois par sélection d'agent.
+    /// Ne prend jamais le focus : le jeu reste au premier plan.
+    fn alert_on_agent_select(&mut self, ctx: &egui::Context) {
+        let pregame = self.shared.lock().ok().and_then(|s| {
+            s.game
+                .as_ref()
+                .filter(|g| g.phase == Phase::AgentSelect)
+                .map(|g| g.match_id.clone())
+        });
+        let Some(id) = pregame else { return };
+        if self.alerted_pregame.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        self.alerted_pregame = Some(id);
+        if self.settings.alert_agent_select && !crate::demo_mode() {
+            platform::alert_sound();
+            if !self.hidden {
+                ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(
+                    egui::UserAttentionType::Informational,
+                ));
+            }
         }
     }
 
@@ -125,6 +211,11 @@ impl eframe::App for TrackerApp {
         if self.show_requested.swap(false, Ordering::Relaxed) {
             self.show_window(ctx);
         }
+        self.apply_hotkey(ctx);
+        if self.toggle_requested.swap(false, Ordering::Relaxed) {
+            self.toggle_window(ctx);
+        }
+        self.alert_on_agent_select(ctx);
         while let Some(action) = self.tray.as_ref().and_then(Tray::next_action) {
             match action {
                 TrayAction::Toggle if !self.hidden => self.hide_window(ctx),
@@ -179,13 +270,24 @@ impl eframe::App for TrackerApp {
                 ui.selectable_value(&mut self.tab, Tab::Progress, "Progression");
                 ui.selectable_value(&mut self.tab, Tab::Settings, "Paramètres");
                 if let Some(g) = snap.game.as_ref().filter(|_| self.tab == Tab::Live) {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(format!("{} · {}", g.map, g.mode));
-                    });
+                    let label = match g.phase {
+                        Phase::AgentSelect => format!("Sélection d'agent · {} · {}", g.map, g.mode),
+                        Phase::InGame => format!("{} · {}", g.map, g.mode),
+                    };
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(label));
                 }
             });
             if let Some(err) = &snap.error {
                 ui.colored_label(ERROR, err);
+            }
+            if let Some(version) = snap.update.as_ref().filter(|_| !self.update_dismissed) {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("Nouvelle version {version} disponible :")).color(ACCENT));
+                    ui.hyperlink_to("télécharger", RELEASES_URL);
+                    if ui.small_button("plus tard").clicked() {
+                        self.update_dismissed = true;
+                    }
+                });
             }
             ui.add_space(4.0);
         });
@@ -225,7 +327,7 @@ impl TrackerApp {
             ),
             Tab::History | Tab::Progress => {
                 "Tes parties sont gardées sur ce PC (%LOCALAPPDATA%\\valo-tracker) : \
-                 seulement ta propre ligne, rien sur les autres joueurs."
+                 seulement ta propre ligne, pas les stats des autres joueurs."
                     .to_string()
             }
             Tab::Settings => format!("Valo Tracker {}", env!("CARGO_PKG_VERSION")),
@@ -236,6 +338,10 @@ impl TrackerApp {
         let Some(game) = &snap.game else {
             ui.add_space(40.0);
             ui.vertical_centered(|ui| ui.label(RichText::new(&snap.status).size(16.0)));
+            if let Some(session) = history::session(&snap.own.matches, history::now_millis()) {
+                ui.add_space(6.0);
+                ui.vertical_centered(|ui| ui.label(RichText::new(session_text(&session)).weak()));
+            }
             let recap = snap
                 .recap
                 .as_ref()
@@ -249,14 +355,17 @@ impl TrackerApp {
             }
             return;
         };
-        egui::ScrollArea::vertical().show(ui, |ui| self.show_game(ui, game));
+        // Le tableau complet défile aussi de côté si la fenêtre est étroite.
+        egui::ScrollArea::both().show(ui, |ui| self.show_game(ui, game, snap));
     }
 
-    fn show_game(&self, ui: &mut Ui, game: &GameView) {
+    fn show_game(&self, ui: &mut Ui, game: &GameView, snap: &Snapshot) {
         let mut teams: Vec<&str> = game.players.iter().map(|p| p.team.as_str()).collect();
         teams.dedup();
         let all: Vec<&PlayerRow> = game.players.iter().collect();
-        let sections: Vec<(&str, Vec<&PlayerRow>)> = if teams.len() > 2 {
+        let sections: Vec<(&str, Vec<&PlayerRow>)> = if game.phase == Phase::AgentSelect {
+            vec![("Ton équipe", all)]
+        } else if teams.len() > 2 {
             // Combat à mort : chacun pour soi.
             vec![("Joueurs", all)]
         } else {
@@ -269,6 +378,10 @@ impl TrackerApp {
             &FULL_COLUMNS
         };
 
+        if game.phase == Phase::AgentSelect {
+            map_card(ui, game, &snap.own.matches);
+            ui.add_space(10.0);
+        }
         // Une seule grille pour que les colonnes des deux équipes restent alignées.
         egui::Grid::new("players")
             .num_columns(columns.len())
@@ -283,16 +396,32 @@ impl TrackerApp {
                     }
                     ui.end_row();
                     for row in rows {
-                        self.player_row(ui, row);
+                        self.player_row(ui, row, game, snap);
                         ui.end_row();
                     }
                 }
             });
+        if game.phase == Phase::AgentSelect {
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new("Les adversaires s'afficheront au début de la partie.")
+                    .small()
+                    .weak(),
+            );
+        }
     }
 
-    fn player_row(&self, ui: &mut Ui, r: &PlayerRow) {
+    fn player_row(&self, ui: &mut Ui, r: &PlayerRow, game: &GameView, snap: &Snapshot) {
         let compact = self.settings.compact;
-        ui.label(&r.agent);
+        if r.agent.is_empty() {
+            ui.label(RichText::new("…").weak())
+                .on_hover_text("N'a pas encore choisi d'agent.");
+        } else if !r.agent_locked {
+            ui.label(RichText::new(&r.agent).italics().weak())
+                .on_hover_text("Agent survolé, pas encore verrouillé.");
+        } else {
+            ui.label(&r.agent);
+        }
 
         if r.hidden {
             ui.label(RichText::new("Masqué").italics().weak());
@@ -301,19 +430,33 @@ impl TrackerApp {
                 ui.horizontal(|ui| {
                     let text = RichText::new(name);
                     ui.label(if r.is_me { text.strong().color(ACCENT) } else { text });
+                    if let Some(group) = r.group.filter(|_| !r.is_me) {
+                        group_badge(ui, group, r, game);
+                    }
                     if let Some(reasons) = self.smurf_reasons(r) {
                         smurf_badge(ui, &reasons);
+                    }
+                    if let Some(met) = r.met.as_ref().filter(|_| self.settings.show_encounters) {
+                        met_badge(ui, met, &snap.own.matches, &snap.content);
                     }
                 });
             });
         }
 
         cell(ui, &r.rank, |ui, rank| {
-            ui.label(RichText::new(rank_label(rank)).color(tier_color(rank.tier)));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(rank_label(rank)).color(tier_color(rank.tier)));
+                if rank.tier < 3
+                    && let Some(previous) = rank.previous_tier
+                {
+                    ui.label(RichText::new(format!("(avant : {})", tier_name(previous))).small().weak())
+                        .on_hover_text("Son rang à la fin de son dernier acte classé.");
+                }
+            });
         });
         if !compact {
             cell(ui, &r.rank, peak_label);
-            cell(ui, &r.stats, |ui, agg| match agg.average_kda() {
+            cell(ui, &r.stats, |ui, st| match st.overall.average_kda() {
                 Some((k, d, a)) => {
                     ui.label(format!("{k:.1} / {d:.1} / {a:.1}"));
                 }
@@ -322,18 +465,14 @@ impl TrackerApp {
                 }
             });
         }
-        cell(ui, &r.stats, |ui, agg| stat(ui, agg.kd().map(|kd| format!("{kd:.2}"))));
-        cell(ui, &r.stats, |ui, agg| {
-            stat(ui, agg.headshot_percent().map(|hs| format!("{hs:.0} %")))
+        cell(ui, &r.stats, |ui, st| stat(ui, st.overall.kd().map(|kd| format!("{kd:.2}"))));
+        cell(ui, &r.stats, |ui, st| {
+            stat(ui, st.overall.headshot_percent().map(|hs| format!("{hs:.0} %")))
         });
         if !compact {
-            cell(ui, &r.stats, |ui, agg| stat(ui, agg.acs().map(|acs| format!("{acs:.0}"))));
-            cell(ui, &r.stats, |ui, agg| {
-                stat(ui, agg.win_rate().map(|wr| format!("{wr:.0} %")))
-            });
-            cell(ui, &r.stats, |ui, agg: &Aggregate| {
-                ui.label(agg.matches.to_string());
-            });
+            cell(ui, &r.stats, |ui, st| stat(ui, st.overall.acs().map(|acs| format!("{acs:.0}"))));
+            cell(ui, &r.stats, win_cell);
+            cell(ui, &r.stats, |ui, st| agent_cell(ui, st, r));
         }
     }
 
@@ -349,7 +488,120 @@ impl TrackerApp {
         }
         let rank = r.rank.ready()?;
         let stats = r.stats.ready()?;
-        smurf::assess(rank.tier, r.account_level, stats)
+        smurf::assess(rank.tier, rank.previous_tier, r.account_level, &stats.overall)
+    }
+}
+
+/// « 60 % », et la série en cours (« 3 V », « 4 D ») à partir de 3.
+fn win_cell(ui: &mut Ui, st: &PlayerStats) {
+    ui.horizontal(|ui| {
+        let o = &st.overall;
+        match o.win_rate() {
+            Some(wr) => ui.label(format!("{wr:.0} %")).on_hover_text(format!(
+                "{} victoire{} sur ses {} dernière{} partie{}",
+                o.wins,
+                if o.wins > 1 { "s" } else { "" },
+                o.matches,
+                if o.matches > 1 { "s" } else { "" },
+                if o.matches > 1 { "s" } else { "" },
+            )),
+            None => ui.label(RichText::new("—").weak()),
+        };
+        if let Some((won, n)) = st.streak() {
+            let (text, color, tip) = if won {
+                (format!("{n} V"), WIN, format!("{n} victoires d'affilée"))
+            } else {
+                (format!("{n} D"), LOSS, format!("{n} défaites d'affilée"))
+            };
+            ui.label(RichText::new(text).small().color(color)).on_hover_text(tip);
+        }
+    });
+}
+
+/// K/D du joueur avec l'agent qu'il joue, sur ses dernières parties.
+fn agent_cell(ui: &mut Ui, st: &PlayerStats, r: &PlayerRow) {
+    if r.agent_id.is_empty() || st.overall.matches == 0 {
+        ui.label(RichText::new("—").weak());
+        return;
+    }
+    let on_agent = st.on_agent(&r.agent_id);
+    match on_agent.kd() {
+        Some(kd) => {
+            let detail = format!(
+                "Avec {} : {} de ses {} dernières parties, {:.0} % de victoires, ACS {:.0}.",
+                r.agent,
+                on_agent.matches,
+                st.overall.matches,
+                on_agent.win_rate().unwrap_or_default(),
+                on_agent.acs().unwrap_or_default(),
+            );
+            ui.label(format!("{kd:.2} ({} p.)", on_agent.matches))
+                .on_hover_text(detail);
+        }
+        None => {
+            ui.label(RichText::new("jamais").weak()).on_hover_text(format!(
+                "Aucune de ses {} dernières parties avec {}.",
+                st.overall.matches, r.agent
+            ));
+        }
+    }
+}
+
+/// « ton groupe » ou « groupe 1 », avec les coéquipiers au survol.
+fn group_badge(ui: &mut Ui, group: u8, r: &PlayerRow, game: &GameView) {
+    let text = if group == 0 {
+        "ton groupe".to_string()
+    } else {
+        format!("groupe {group}")
+    };
+    let mates: Vec<&str> = game
+        .players
+        .iter()
+        .filter(|o| o.puuid != r.puuid && o.group == Some(group) && o.team == r.team && !o.hidden)
+        .filter_map(|o| o.name.ready().map(String::as_str))
+        .collect();
+    ui.label(RichText::new(text).small().color(GROUP)).on_hover_ui(|ui| {
+        if group == 0 {
+            ui.label("Dans ton groupe.");
+        } else {
+            ui.label(RichText::new("Groupe probable").strong());
+            ui.label(format!(
+                "Avec {} : même groupe dans leur dernière partie, ils jouent sans doute ensemble.",
+                mates.join(", ")
+            ));
+        }
+    });
+}
+
+/// Pendant la sélection d'agent : tes stats sur la carte et avec ton agent.
+fn map_card(ui: &mut Ui, game: &GameView, own: &[OwnMatch]) {
+    // Même mode que la partie (tous les modes pour une partie perso).
+    let same_mode = |m: &&OwnMatch| !m.custom && (game.queue_id.is_empty() || m.queue_id == game.queue_id);
+    let line = |ui: &mut Ui, title: String, agg: Aggregate| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(title).strong());
+            if agg.matches == 0 {
+                ui.label(RichText::new("aucune partie dans ton historique").weak());
+            } else {
+                ui.label(summary_line(&agg));
+            }
+        });
+    };
+    let on_map = Aggregate::of(
+        own.iter()
+            .filter(same_mode)
+            .filter(|m| m.map_id == game.map_id)
+            .map(|m| &m.line),
+    );
+    line(ui, format!("Toi sur {}", game.map), on_map);
+    if let Some(me) = game.players.iter().find(|r| r.is_me && !r.agent_id.is_empty()) {
+        let with_agent = Aggregate::of(
+            own.iter()
+                .filter(same_mode)
+                .filter(|m| m.agent_id.eq_ignore_ascii_case(&me.agent_id))
+                .map(|m| &m.line),
+        );
+        line(ui, format!("Toi avec {}", me.agent), with_agent);
     }
 }
 
@@ -371,16 +623,99 @@ fn smurf_badge(ui: &mut Ui, reasons: &[String]) {
     });
 }
 
+/// « était avec toi · partie d'avant », détails au survol.
+fn met_badge(ui: &mut Ui, met: &Met, own: &[OwnMatch], content: &Content) {
+    let now = history::now_millis();
+    let relation = if met.last_ally { "avec toi" } else { "contre toi" };
+    let when = if met.previous_game {
+        "partie d'avant".to_string()
+    } else {
+        history::relative_time(met.last_millis, now)
+    };
+    let badge = RichText::new(format!("était {relation} · {when}")).small().color(MET);
+    ui.label(badge).on_hover_ui(|ui| {
+        let total = met.with + met.against;
+        let title = if total == 1 {
+            "Déjà croisé dans une de tes parties".to_string()
+        } else {
+            format!("Déjà croisé dans {total} de tes parties")
+        };
+        ui.label(RichText::new(title).strong());
+        let counts: Vec<String> = [(met.with, "avec toi"), (met.against, "contre toi")]
+            .into_iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, side)| format!("{n} fois {side}"))
+            .collect();
+        ui.label(counts.join(", "));
+        let mut last = format!(
+            "Dernière fois : {relation} sur {}, {}",
+            content.map_name(&met.last_map_id),
+            history::relative_time(met.last_millis, now)
+        );
+        if met.previous_game {
+            last.push_str(" (ta partie d'avant)");
+        }
+        ui.label(last);
+        if let Some(m) = own.iter().find(|m| m.match_id == met.last_match_id) {
+            let (text, color) = outcome_text(m);
+            ui.horizontal(|ui| {
+                ui.label("Ton résultat :");
+                ui.colored_label(color, text);
+            });
+        }
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(
+                "Compté seulement dans les parties suivies par Valo Tracker, \
+                 quand ce joueur ne masquait pas son nom.",
+            )
+            .weak(),
+        );
+    });
+}
+
+/// Meilleur rang de l'acte, et le meilleur depuis 2022 s'il est plus haut.
 fn peak_label(ui: &mut Ui, rank: &Rank) {
     if rank.peak_hidden {
         ui.label(RichText::new("caché").weak())
             .on_hover_text("Ce joueur cache son badge de rang d'acte.");
         return;
     }
-    match rank.peak_tier {
-        Some(t) => ui.label(RichText::new(tier_name(t)).color(tier_color(t))),
-        None => ui.label(RichText::new("—").weak()),
-    };
+    ui.horizontal(|ui| {
+        match rank.peak_tier {
+            Some(t) => ui.label(RichText::new(tier_name(t)).color(tier_color(t))),
+            None => ui.label(RichText::new("—").weak()),
+        };
+        if let Some(c) = rank.career_peak.filter(|c| Some(*c) > rank.peak_tier) {
+            ui.label(RichText::new(format!("· max {}", tier_name(c))).small().weak());
+        }
+    })
+    .response
+    .on_hover_ui(|ui| past_ranks(ui, rank));
+}
+
+fn past_ranks(ui: &mut Ui, rank: &Rank) {
+    let name = |t: Option<u32>| t.map_or("aucun".to_string(), tier_name);
+    ui.label(format!("Meilleur rang de l'acte : {}", name(rank.peak_tier)));
+    ui.label(format!("Dernier acte classé : {}", name(rank.previous_tier)));
+    ui.label(format!("Meilleur rang depuis 2022 : {}", name(rank.career_peak)));
+}
+
+fn session_text(s: &Session) -> String {
+    let mut parts = vec![format!(
+        "Session en cours : {} partie{}",
+        s.games,
+        if s.games > 1 { "s" } else { "" }
+    )];
+    let mut record = format!("{} V, {} D", s.wins, s.losses);
+    if s.draws > 0 {
+        record.push_str(&format!(", {} N", s.draws));
+    }
+    parts.push(record);
+    if s.ranked > 0 {
+        parts.push(format!("{:+} RR", s.rr));
+    }
+    parts.join(" · ")
 }
 
 /// Récap de ta dernière partie. Renvoie `true` si on clique sur « Masquer ».
@@ -515,6 +850,10 @@ impl TrackerApp {
         if let Some(err) = &own.error {
             ui.colored_label(ERROR, format!("Mise à jour incomplète : {err}"));
         }
+        if let Some(session) = history::session(&own.matches, history::now_millis()) {
+            ui.label(RichText::new(session_text(&session)).strong())
+                .on_hover_text("Tes dernières parties à moins de 3 h l'une de l'autre, tous modes.");
+        }
         ui.add_space(6.0);
 
         if filtered.is_empty() {
@@ -636,10 +975,17 @@ impl TrackerApp {
                             .size(16.0)
                             .color(tier_color(rank.tier)),
                     );
-                    if let Some(peak) = rank.peak_tier {
-                        ui.add_space(16.0);
-                        ui.label(RichText::new("Meilleur rang de l'acte").weak());
-                        ui.label(RichText::new(tier_name(peak)).strong().color(tier_color(peak)));
+                    let others = [
+                        ("Meilleur rang de l'acte", rank.peak_tier),
+                        ("Acte précédent", rank.previous_tier),
+                        ("Depuis 2022", rank.career_peak),
+                    ];
+                    for (title, tier) in others {
+                        if let Some(t) = tier {
+                            ui.add_space(16.0);
+                            ui.label(RichText::new(title).weak());
+                            ui.label(RichText::new(tier_name(t)).strong().color(tier_color(t)));
+                        }
                     }
                 }
                 None if own.loading => {
@@ -677,7 +1023,7 @@ impl TrackerApp {
             ui.add_space(14.0);
 
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Par agent et par carte").strong());
+                ui.label(RichText::new("Tes stats").strong());
                 self.mode_filter(ui);
             });
             let filtered: Vec<&OwnMatch> = own
@@ -689,6 +1035,9 @@ impl TrackerApp {
                 ui.label(RichText::new("Aucune partie dans ce mode.").weak());
                 return;
             }
+            advanced_card(ui, &filtered);
+            ui.add_space(12.0);
+            ui.label(RichText::new("Par agent et par carte").strong());
             let content = &snap.content;
             let agents = history::group_by(filtered.iter().copied(), |m| &m.agent_id);
             let maps = history::group_by(filtered.iter().copied(), |m| &m.map_id);
@@ -698,6 +1047,73 @@ impl TrackerApp {
             });
         });
     }
+}
+
+/// Premiers kills, KAST, clutchs… sur les parties qui ont le détail des manches.
+fn advanced_card(ui: &mut Ui, matches: &[&OwnMatch]) {
+    let with: Vec<&AdvancedLine> = matches.iter().filter_map(|m| m.advanced.as_ref()).collect();
+    if with.is_empty() {
+        ui.label(
+            RichText::new("Stats avancées : elles se rempliront à la prochaine mise à jour de tes parties.")
+                .weak(),
+        );
+        return;
+    }
+    let mut t = AdvancedLine::default();
+    for a in &with {
+        t.add(a);
+    }
+    let n = with.len() as f32;
+    let rows: [(&str, String, &str); 5] = [
+        (
+            "Premiers kills / premières morts",
+            format!("{:.1} / {:.1} par partie", t.first_kills as f32 / n, t.first_deaths as f32 / n),
+            "Qui ouvre la manche : ton kill, ou ta mort.",
+        ),
+        (
+            "KAST",
+            t.kast_percent().map_or("—".to_string(), |k| format!("{k:.0} %")),
+            "Part des manches où tu as un kill, une assist, où tu es en vie à la fin, \
+             ou où ta mort est vengée dans les 5 secondes.",
+        ),
+        (
+            "Clutchs gagnés",
+            format!("{} sur {}", t.clutches_won, t.clutches),
+            "Manches où tu étais le dernier en vie de ton équipe face à au moins un adversaire.",
+        ),
+        (
+            "Multi-kills",
+            format!("{} × 3K · {} × 4K · {} ace{}", t.triple_kills, t.quadra_kills, t.aces, if t.aces > 1 { "s" } else { "" }),
+            "Manches avec 3, 4 ou 5 kills.",
+        ),
+        (
+            "Spikes",
+            format!("{} posées · {} désamorcées", t.plants, t.defuses),
+            "",
+        ),
+    ];
+    egui::Grid::new("advanced")
+        .num_columns(2)
+        .spacing([24.0, 4.0])
+        .show(ui, |ui| {
+            for (title, value, tip) in rows {
+                let label = ui.label(RichText::new(title).weak());
+                if !tip.is_empty() {
+                    label.on_hover_text(tip);
+                }
+                ui.label(value);
+                ui.end_row();
+            }
+        });
+    ui.label(
+        RichText::new(format!(
+            "Sur {} partie{} avec le détail des manches.",
+            with.len(),
+            if with.len() > 1 { "s" } else { "" }
+        ))
+        .small()
+        .weak(),
+    );
 }
 
 fn group_table(
@@ -873,6 +1289,18 @@ impl TrackerApp {
                      (K/D, ACS, %HS, victoires, niveau du compte s'il est visible). \
                      C'est une estimation, pas une preuve.",
                 );
+            ui.checkbox(&mut s.alert_agent_select, "Son au début de la sélection d'agent")
+                .on_hover_text(
+                    "Joue le son « information » de Windows et fait clignoter Valo Tracker \
+                     dans la barre des tâches. La fenêtre ne passe pas devant le jeu.",
+                );
+            ui.checkbox(&mut s.show_encounters, "Signaler les joueurs déjà croisés")
+                .on_hover_text(
+                    "Badge « était avec toi » ou « était contre toi » quand un joueur était \
+                     dans une de tes parties précédentes. Seuls les joueurs qui ne masquent \
+                     pas leur nom sont retenus (leur identifiant, rien d'autre), et ton \
+                     groupe est ignoré. Décocher arrête d'en retenir.",
+                );
             ui.add_space(12.0);
 
             ui.label(RichText::new("Mes parties").strong());
@@ -893,7 +1321,10 @@ impl TrackerApp {
                     let _ = self.commands.send(Command::ClearHistoryCache);
                 }
                 ui.label(
-                    RichText::new("Efface les parties gardées sur ce PC ; elles seront retéléchargées.")
+                    RichText::new(
+                        "Efface les parties et les joueurs croisés gardés sur ce PC \
+                         (tes parties seront retéléchargées).",
+                    )
                         .small()
                         .weak(),
                 );
@@ -925,6 +1356,25 @@ impl TrackerApp {
             if let Some(err) = &self.autostart_error {
                 ui.colored_label(ERROR, err);
             }
+            ui.horizontal(|ui| {
+                ui.label("Raccourci pour afficher ou cacher la fenêtre :");
+                egui::ComboBox::from_id_salt("toggle_key")
+                    .selected_text(self.settings.toggle_key.label())
+                    .show_ui(ui, |ui| {
+                        for k in ToggleKey::ALL {
+                            ui.selectable_value(&mut self.settings.toggle_key, k, k.label());
+                        }
+                    });
+            })
+            .response
+            .on_hover_text(
+                "Marche aussi en jeu (VALORANT en plein écran fenêtré). Tant que l'app tourne, \
+                 la combinaison n'arrive plus aux autres logiciels : Ctrl + Alt + V \
+                 remplace par exemple le collage spécial d'Office.",
+            );
+            if let Some(err) = &self.hotkey_error {
+                ui.colored_label(ERROR, err);
+            }
             ui.add_space(12.0);
 
             ui.label(RichText::new("À propos").strong());
@@ -932,10 +1382,15 @@ impl TrackerApp {
                 ui.label(format!("Valo Tracker {} ·", env!("CARGO_PKG_VERSION")));
                 ui.hyperlink_to("code source", "https://github.com/MasterBougli/valo-tracker");
             });
+            ui.checkbox(&mut self.settings.check_updates, "Vérifier les mises à jour au démarrage")
+                .on_hover_text(
+                    "Une requête à GitHub au lancement pour connaître la dernière version. \
+                     Rien d'autre n'est envoyé.",
+                );
             ui.label(
                 RichText::new(
                     "Les joueurs qui masquent leur nom restent masqués. \
-                     Rien n'est affiché pendant la sélection d'agent.",
+                     Pendant la sélection d'agent, seule ton équipe est affichée.",
                 )
                 .small()
                 .weak(),

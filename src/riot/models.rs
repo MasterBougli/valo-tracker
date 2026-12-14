@@ -3,9 +3,9 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-/// `GET core-game/v1/players/{puuid}`
+/// `GET core-game/v1/players/{puuid}` et `GET pregame/v1/players/{puuid}`
 #[derive(Debug, Deserialize)]
-pub struct CoreGamePlayer {
+pub struct MatchRef {
     #[serde(rename = "MatchID")]
     pub match_id: String,
 }
@@ -44,15 +44,12 @@ pub struct CoreGameMatchPlayer {
 }
 
 impl CoreGameMatchPlayer {
-    /// Le joueur a activé « Masquer mon nom ».
-    ///
-    /// Si l'info manque (format de réponse changé, champ absent), on considère
-    /// le joueur comme masqué : en cas de doute, on ne récupère rien sur lui.
     pub fn is_incognito(&self) -> bool {
-        self.identity
-            .as_ref()
-            .and_then(|i| i.incognito)
-            .unwrap_or(true)
+        is_incognito(self.identity.as_ref())
+    }
+
+    pub fn visible_account_level(&self) -> Option<u32> {
+        visible_account_level(self.identity.as_ref())
     }
 }
 
@@ -66,15 +63,93 @@ pub struct PlayerIdentity {
     pub hide_account_level: Option<bool>,
 }
 
-impl CoreGameMatchPlayer {
-    /// Niveau du compte, seulement si le joueur ne le cache pas.
-    pub fn visible_account_level(&self) -> Option<u32> {
-        let identity = self.identity.as_ref()?;
-        if identity.hide_account_level.unwrap_or(true) {
-            return None;
-        }
-        identity.account_level
+/// Le joueur a activé « Masquer mon nom ».
+///
+/// Si l'info manque (format de réponse changé, champ absent), on considère
+/// le joueur comme masqué : en cas de doute, on ne récupère rien sur lui.
+fn is_incognito(identity: Option<&PlayerIdentity>) -> bool {
+    identity.and_then(|i| i.incognito).unwrap_or(true)
+}
+
+/// Niveau du compte, seulement si le joueur ne le cache pas.
+fn visible_account_level(identity: Option<&PlayerIdentity>) -> Option<u32> {
+    let identity = identity?;
+    if identity.hide_account_level.unwrap_or(true) {
+        return None;
     }
+    identity.account_level
+}
+
+/// `GET pregame/v1/matches/{matchId}` : la sélection d'agent.
+///
+/// Seule ton équipe (`AllyTeam`) est lue : rien sur les adversaires avant
+/// le début de la partie.
+#[derive(Debug, Deserialize)]
+pub struct PregameMatch {
+    #[serde(rename = "MapID", default)]
+    pub map_id: String,
+    #[serde(rename = "QueueID", default)]
+    pub queue_id: String,
+    #[serde(rename = "ProvisioningFlowID", default)]
+    pub provisioning_flow: String,
+    #[serde(rename = "AllyTeam", default)]
+    pub ally_team: Option<PregameTeam>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PregameTeam {
+    #[serde(rename = "TeamID", default)]
+    pub team_id: String,
+    #[serde(rename = "Players", default)]
+    pub players: Vec<PregamePlayer>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PregamePlayer {
+    #[serde(rename = "Subject")]
+    pub subject: String,
+    /// Vide tant que le joueur n'a rien choisi.
+    #[serde(rename = "CharacterID", default)]
+    pub character_id: String,
+    /// `""`, `"selected"` (survolé) ou `"locked"` (verrouillé).
+    #[serde(rename = "CharacterSelectionState", default)]
+    pub selection_state: String,
+    #[serde(rename = "PlayerIdentity", default)]
+    pub identity: Option<PlayerIdentity>,
+}
+
+impl PregamePlayer {
+    pub fn is_incognito(&self) -> bool {
+        is_incognito(self.identity.as_ref())
+    }
+
+    pub fn visible_account_level(&self) -> Option<u32> {
+        visible_account_level(self.identity.as_ref())
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.selection_state == "locked"
+    }
+}
+
+/// `GET parties/v1/players/{puuid}`
+#[derive(Debug, Deserialize)]
+pub struct PartyRef {
+    #[serde(rename = "CurrentPartyID", default)]
+    pub party_id: String,
+}
+
+/// `GET parties/v1/parties/{partyId}` : ton groupe (toi et tes amis).
+#[derive(Debug, Deserialize)]
+pub struct Party {
+    #[serde(rename = "Members", default)]
+    pub members: Vec<PartyMember>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PartyMember {
+    #[serde(rename = "Subject")]
+    pub subject: String,
 }
 
 /// `PUT name-service/v2/players`
@@ -209,6 +284,9 @@ pub struct MatchDetailsPlayer {
     pub team_id: String,
     #[serde(rename = "characterId", default)]
     pub character_id: String,
+    /// Les joueurs d'un même groupe partagent cet identifiant.
+    #[serde(rename = "partyId", default)]
+    pub party_id: String,
     #[serde(default)]
     pub stats: Option<PlayerMatchStats>,
 }
@@ -232,6 +310,12 @@ pub struct PlayerMatchStats {
 pub struct RoundResult {
     #[serde(default)]
     pub player_stats: Option<Vec<RoundPlayerStats>>,
+    #[serde(default)]
+    pub winning_team: String,
+    #[serde(default)]
+    pub bomb_planter: Option<String>,
+    #[serde(default)]
+    pub bomb_defuser: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -239,6 +323,22 @@ pub struct RoundPlayerStats {
     pub subject: String,
     #[serde(default)]
     pub damage: Option<Vec<DamageEntry>>,
+    /// Les kills de ce joueur pendant la manche.
+    #[serde(default)]
+    pub kills: Option<Vec<KillEvent>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct KillEvent {
+    #[serde(default)]
+    pub killer: String,
+    #[serde(default)]
+    pub victim: String,
+    /// Moment du kill depuis le début de la manche, en ms.
+    #[serde(rename = "roundTime", default)]
+    pub round_time: u64,
+    #[serde(default)]
+    pub assistants: Option<Vec<String>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -268,6 +368,9 @@ pub struct Season {
     pub kind: String,
     #[serde(rename = "IsActive", default)]
     pub is_active: bool,
+    /// Date ISO 8601, par exemple `2026-11-04T13:00:00Z`.
+    #[serde(rename = "StartTime", default)]
+    pub start_time: String,
 }
 
 #[cfg(test)]
@@ -313,5 +416,34 @@ mod tests {
         let levels: Vec<Option<u32>> = m.players.iter().map(|p| p.visible_account_level()).collect();
         // Niveau caché ou drapeau absent : on ne le lit pas.
         assert_eq!(levels, vec![Some(25), None, None, None]);
+    }
+
+    #[test]
+    fn pregame_reads_only_ally_team() {
+        let json = r#"{
+            "ID": "m1",
+            "MapID": "/Game/Maps/Ascent/Ascent",
+            "QueueID": "competitive",
+            "ProvisioningFlowID": "Matchmaking",
+            "Teams": [{ "TeamID": "Red", "Players": [{ "Subject": "enemy" }] }],
+            "AllyTeam": { "TeamID": "Blue", "Players": [
+                { "Subject": "a", "CharacterID": "x", "CharacterSelectionState": "locked",
+                  "PlayerIdentity": { "Incognito": false, "AccountLevel": 40, "HideAccountLevel": false } },
+                { "Subject": "b", "CharacterID": "y", "CharacterSelectionState": "selected",
+                  "PlayerIdentity": { "Incognito": true } },
+                { "Subject": "c", "CharacterID": "", "CharacterSelectionState": "" }
+            ] },
+            "EnemyTeam": null
+        }"#;
+        let m: PregameMatch = serde_json::from_str(json).unwrap();
+        let team = m.ally_team.unwrap();
+        assert_eq!(team.team_id, "Blue");
+        let summary: Vec<(&str, bool, bool)> = team
+            .players
+            .iter()
+            .map(|p| (p.subject.as_str(), p.is_incognito(), p.is_locked()))
+            .collect();
+        assert_eq!(summary, vec![("a", false, true), ("b", true, false), ("c", true, false)]);
+        assert_eq!(team.players[0].visible_account_level(), Some(40));
     }
 }

@@ -1,5 +1,5 @@
 //! Fonctions Windows : instance unique, signal « affiche-toi », processus
-//! VALORANT et lancement au démarrage de la session.
+//! VALORANT, lancement au démarrage de la session, raccourci clavier et son.
 
 use anyhow::{Result, bail};
 use std::ffi::c_void;
@@ -8,6 +8,7 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE,
     INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
+use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -15,13 +16,83 @@ use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent,
-    WaitForSingleObject,
+    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentThreadId, INFINITE, OpenEventW,
+    SetEvent, WaitForSingleObject,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetMessageW, MB_ICONASTERISK, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_HOTKEY,
+    WM_QUIT, WM_USER,
 };
 
 pub const GUI_MUTEX: &str = r"Local\ValoTracker.Gui";
 pub const WATCHER_MUTEX: &str = r"Local\ValoTracker.Watcher";
-const SHOW_EVENT: &str = r"Local\ValoTracker.Show";
+/// Événement « affiche-toi ». Les tests ont le leur, pour ne jamais faire
+/// apparaître la fenêtre d'un Valo Tracker lancé à côté.
+fn show_event() -> String {
+    if cfg!(test) {
+        format!(r"Local\ValoTracker.Show.Test.{}", std::process::id())
+    } else {
+        r"Local\ValoTracker.Show".to_string()
+    }
+}
+
+/// Raccourci clavier global, actif tant que la valeur est gardée.
+///
+/// `RegisterHotKey` est l'API standard de Windows (celle de Discord, OBS…) :
+/// rien n'est injecté dans le jeu, Windows prévient juste l'app.
+pub struct Hotkey {
+    thread_id: u32,
+}
+
+const HOTKEY_ID: i32 = 1;
+
+impl Hotkey {
+    /// `modifiers` : `MOD_ALT` 1, `MOD_CONTROL` 2, `MOD_SHIFT` 4 ; `key` : touche virtuelle.
+    pub fn register(modifiers: u32, key: u32, on_press: impl Fn() + Send + 'static) -> Result<Self> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("raccourci".to_string())
+            .spawn(move || {
+                // SAFETY : MSG est une structure C simple ; les appels portent sur
+                // ce thread et ne passent aucune fenêtre (null).
+                let mut msg: MSG = unsafe { std::mem::zeroed() };
+                unsafe {
+                    // Crée la file de messages du thread avant de donner son ID.
+                    PeekMessageW(&mut msg, null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
+                }
+                let ok = unsafe { RegisterHotKey(null_mut(), HOTKEY_ID, modifiers | MOD_NOREPEAT, key) } != 0;
+                let thread_id = unsafe { GetCurrentThreadId() };
+                let _ = tx.send(ok.then_some(thread_id));
+                if !ok {
+                    return;
+                }
+                while unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) } > 0 {
+                    if msg.message == WM_HOTKEY {
+                        on_press();
+                    }
+                }
+                unsafe { UnregisterHotKey(null_mut(), HOTKEY_ID) };
+            })?;
+        match rx.recv() {
+            Ok(Some(thread_id)) => Ok(Self { thread_id }),
+            _ => bail!("ce raccourci est déjà pris par une autre application"),
+        }
+    }
+}
+
+impl Drop for Hotkey {
+    fn drop(&mut self) {
+        // SAFETY : le thread a une file de messages ; WM_QUIT termine sa boucle.
+        unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0) };
+    }
+}
+
+/// Le son « information » de Windows (réglable dans les sons de Windows).
+pub fn alert_sound() {
+    // SAFETY : aucun pointeur, simple demande de son.
+    unsafe { MessageBeep(MB_ICONASTERISK) };
+}
 
 /// Processus du jeu lui-même (le lanceur s'appelle VALORANT.exe).
 pub const VALORANT_PROCESS: &str = "VALORANT-Win64-Shipping.exe";
@@ -67,7 +138,7 @@ impl Drop for NamedMutex {
 
 /// Crée l'événement « affiche-toi » et appelle `on_show` à chaque signal.
 pub fn listen_show_requests(on_show: impl Fn() + Send + 'static) {
-    let name = wide(SHOW_EVENT);
+    let name = wide(&show_event());
     // SAFETY : événement à réinitialisation automatique, nom terminé par un zéro.
     let event = unsafe { CreateEventW(null(), 0, 0, name.as_ptr()) };
     if event.is_null() {
@@ -92,7 +163,7 @@ pub fn listen_show_requests(on_show: impl Fn() + Send + 'static) {
 
 /// Demande à l'instance déjà lancée de s'afficher. `false` s'il n'y en a pas.
 pub fn request_show() -> bool {
-    let name = wide(SHOW_EVENT);
+    let name = wide(&show_event());
     // SAFETY : nom terminé par un zéro ; on ne demande que le droit de signaler.
     let event = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
     if event.is_null() {
@@ -270,6 +341,21 @@ mod tests {
     }
 
     #[test]
+    fn hotkey_registers_and_releases() {
+        // Ctrl + Alt + Maj + F24 : une combinaison que personne n'utilise.
+        let (mods, key) = (1 | 2 | 4, 0x87);
+        let first = Hotkey::register(mods, key, || {}).unwrap();
+        assert!(Hotkey::register(mods, key, || {}).is_err(), "déjà pris");
+        drop(first);
+        // Le thread libère le raccourci en quittant sa boucle.
+        let again = (0..50).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            Hotkey::register(mods, key, || {}).ok()
+        });
+        assert!(again.is_some());
+    }
+
+    #[test]
     fn finds_running_process() {
         let me = std::env::current_exe().unwrap();
         let name = me.file_name().unwrap().to_string_lossy().to_string();
@@ -280,8 +366,7 @@ mod tests {
     #[test]
     fn show_request_reaches_listener() {
         use std::sync::mpsc;
-        // Sans instance à l'écoute, rien ne se passe.
-        // (Le nom est global : ce test suppose que l'app n'est pas lancée.)
+        // Nom propre au test : l'app lancée à côté ne reçoit rien.
         let (tx, rx) = mpsc::channel();
         listen_show_requests(move || {
             let _ = tx.send(());

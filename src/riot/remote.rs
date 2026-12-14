@@ -2,6 +2,7 @@
 
 use super::local::{Deployment, Entitlements};
 use super::models::*;
+use crate::stats::Acts;
 use anyhow::{Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -95,16 +96,36 @@ impl RemoteApi {
     /// ID de la partie en cours (phase de jeu), ou `None` hors partie.
     pub async fn current_match_id(&self, puuid: &str) -> Result<Option<String>> {
         let url = format!("{}/core-game/v1/players/{puuid}", self.glz);
-        Ok(self
-            .get::<CoreGamePlayer>(&url)
-            .await?
-            .map(|p| p.match_id))
+        Ok(self.get::<MatchRef>(&url).await?.map(|p| p.match_id))
     }
 
-    /// Le joueur est en sélection d'agent.
-    pub async fn in_agent_select(&self, puuid: &str) -> Result<bool> {
+    /// ID de la sélection d'agent en cours, ou `None`.
+    pub async fn pregame_match_id(&self, puuid: &str) -> Result<Option<String>> {
         let url = format!("{}/pregame/v1/players/{puuid}", self.glz);
-        Ok(self.get::<serde_json::Value>(&url).await?.is_some())
+        Ok(self.get::<MatchRef>(&url).await?.map(|p| p.match_id))
+    }
+
+    /// `None` si la sélection d'agent vient de se terminer (ou d'être annulée).
+    pub async fn pregame_match(&self, match_id: &str) -> Result<Option<PregameMatch>> {
+        let url = format!("{}/pregame/v1/matches/{match_id}", self.glz);
+        self.get(&url).await
+    }
+
+    /// Les membres de ton groupe, toi compris.
+    pub async fn party_members(&self, puuid: &str) -> Result<Vec<String>> {
+        let url = format!("{}/parties/v1/players/{puuid}", self.glz);
+        let Some(party) = self.get::<PartyRef>(&url).await? else {
+            return Ok(Vec::new());
+        };
+        if party.party_id.is_empty() {
+            return Ok(Vec::new());
+        }
+        let url = format!("{}/parties/v1/parties/{}", self.glz, party.party_id);
+        Ok(self
+            .get::<Party>(&url)
+            .await?
+            .map(|p| p.members.into_iter().map(|m| m.subject).collect())
+            .unwrap_or_default())
     }
 
     pub async fn current_match(&self, match_id: &str) -> Result<CoreGameMatch> {
@@ -205,25 +226,28 @@ impl RemoteApi {
         self.get(&url).await
     }
 
-    /// ID de l'acte classé en cours.
-    pub async fn active_act(&self) -> Result<Option<String>> {
+    /// L'acte classé en cours et les actes précédents.
+    pub async fn acts(&self) -> Result<Acts> {
         let url = format!("{}/content-service/v3/content", self.shared);
         let content: Option<Content> = self.get(&url).await?;
-        Ok(content.and_then(|c| {
-            c.seasons
-                .into_iter()
-                .find(|s| s.is_active && s.kind.eq_ignore_ascii_case("act"))
-                .map(|s| s.id)
-        }))
+        let seasons = content
+            .map(|c| c.seasons)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s.kind.eq_ignore_ascii_case("act"))
+            .map(|s| (s.id, s.start_time, s.is_active))
+            .collect();
+        Ok(Acts::new(seasons))
     }
 }
 
 /// Nom court d'un endpoint pour les messages d'erreur (sans PUUID ni jeton).
 fn describe(url: &str) -> &'static str {
-    const KNOWN: [(&str, &str); 8] = [
+    const KNOWN: [(&str, &str); 9] = [
         ("/core-game/v1/players/", "partie en cours"),
         ("/core-game/v1/matches/", "détails de la partie en cours"),
         ("/pregame/", "sélection d'agent"),
+        ("/parties/", "groupe"),
         ("/name-service/", "pseudos"),
         ("/competitiveupdates", "évolution des RR"),
         ("/mmr/", "rang"),

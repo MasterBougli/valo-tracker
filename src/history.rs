@@ -1,8 +1,10 @@
 //! Ton historique : tes parties terminées, gardées en cache sur le disque.
 //!
 //! Seule ta propre ligne de chaque partie est enregistrée (stats, résultat,
-//! RR) : rien sur les autres joueurs n'est écrit sur le disque.
+//! RR) : rien sur les autres joueurs dans ce fichier. Les joueurs déjà
+//! croisés ont leur propre fichier (voir `encounters`).
 
+use crate::advanced::{self, AdvancedLine};
 use crate::riot::models::{CompetitiveUpdate, MatchDetails, TeamResult};
 use crate::stats::{self, Aggregate, MatchLine};
 use anyhow::{Context, Result};
@@ -16,6 +18,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const CACHE_VERSION: u32 = 2;
 /// Parties gardées sur le disque, au plus.
 pub const MAX_CACHED: usize = 500;
+/// À augmenter quand on lit plus de choses dans les détails d'une partie :
+/// les parties encore proposées par le serveur sont alors relues, les plus
+/// anciennes gardent ce qu'elles ont.
+pub const DETAILS_VERSION: u8 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
@@ -68,6 +74,12 @@ pub struct OwnMatch {
     pub score: Option<(u32, u32)>,
     pub line: MatchLine,
     pub rr: Option<RrChange>,
+    /// Premiers kills, KAST, clutchs… (modes avec spike seulement).
+    #[serde(default)]
+    pub advanced: Option<AdvancedLine>,
+    /// Voir [`DETAILS_VERSION`].
+    #[serde(default)]
+    pub details_version: u8,
 }
 
 impl OwnMatch {
@@ -111,6 +123,8 @@ pub fn own_match(md: &MatchDetails, me: &str) -> Option<OwnMatch> {
         score,
         line,
         rr: None,
+        advanced: advanced::advanced_line(md, me),
+        details_version: DETAILS_VERSION,
     })
 }
 
@@ -199,6 +213,50 @@ pub fn rr_curve<'a>(
     points
 }
 
+/// Ta session de jeu en cours : tes dernières parties à moins de 3 h l'une
+/// de l'autre, si la plus récente date de moins de 6 h.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Session {
+    pub games: u32,
+    pub wins: u32,
+    pub losses: u32,
+    pub draws: u32,
+    /// RR gagnés ou perdus en classé (hors placements).
+    pub rr: i64,
+    pub ranked: u32,
+}
+
+const SESSION_GAP_MILLIS: u64 = 3 * 3_600_000;
+const SESSION_RECENT_MILLIS: u64 = 6 * 3_600_000;
+
+/// `matches` : les plus récentes d'abord.
+pub fn session(matches: &[OwnMatch], now_millis: u64) -> Option<Session> {
+    let end = |m: &OwnMatch| m.start_millis + m.length_millis;
+    let latest = matches.first()?;
+    if now_millis.saturating_sub(end(latest)) > SESSION_RECENT_MILLIS {
+        return None;
+    }
+    let mut session = Session::default();
+    let mut previous_start = latest.start_millis;
+    for m in matches {
+        if previous_start.saturating_sub(end(m)) > SESSION_GAP_MILLIS {
+            break;
+        }
+        previous_start = m.start_millis;
+        session.games += 1;
+        match m.outcome {
+            Outcome::Win => session.wins += 1,
+            Outcome::Loss => session.losses += 1,
+            Outcome::Draw => session.draws += 1,
+        }
+        if let Some(rr) = m.rr.filter(|rr| m.is_competitive() && !rr.is_placement()) {
+            session.rr += rr.earned;
+            session.ranked += 1;
+        }
+    }
+    Some(session)
+}
+
 pub fn now_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -230,10 +288,25 @@ pub fn cache_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("valo-tracker"))
 }
 
-fn cache_path(puuid: &str) -> Option<PathBuf> {
-    // Un fichier par compte Riot.
+/// Un fichier par compte Riot : `{kind}-{puuid}.json`.
+pub fn account_file(kind: &str, puuid: &str) -> Option<PathBuf> {
     let safe: String = puuid.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-    cache_dir().map(|d| d.join(format!("historique-{safe}.json")))
+    cache_dir().map(|d| d.join(format!("{kind}-{safe}.json")))
+}
+
+fn cache_path(puuid: &str) -> Option<PathBuf> {
+    account_file("historique", puuid)
+}
+
+/// Écriture dans un fichier temporaire puis renommage : pas de fichier à moitié écrit.
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec(value)?)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 pub fn load(puuid: &str) -> Vec<OwnMatch> {
@@ -268,14 +341,7 @@ fn save_to(path: &Path, matches: &[OwnMatch]) -> Result<()> {
         version: CACHE_VERSION,
         matches: newest,
     };
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    // Écriture dans un fichier temporaire puis renommage : pas de cache à moitié écrit.
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(&file)?)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    write_json(path, &file)
 }
 
 #[cfg(test)]
@@ -343,7 +409,35 @@ mod tests {
             score: Some((13, 5)),
             line: MatchLine { kills, deaths: 10, ..Default::default() },
             rr: None,
+            advanced: None,
+            details_version: DETAILS_VERSION,
         }
+    }
+
+    #[test]
+    fn session_stops_at_a_long_break() {
+        let hour = 3_600_000;
+        let now = 100 * hour;
+        let m = |id: &str, start: u64, outcome: Outcome, earned: Option<i64>| {
+            let mut x = sample(id, start, "competitive", 10, "x");
+            x.length_millis = hour / 2;
+            x.outcome = outcome;
+            x.rr = earned.map(|e| RrChange { tier_before: 10, tier_after: 10, rr_before: 50, rr_after: 50, earned: e });
+            x
+        };
+        // Les plus récentes d'abord : 3 parties ce soir, puis une la veille.
+        let matches = vec![
+            m("c", now - 2 * hour, Outcome::Win, Some(20)),
+            m("b", now - 3 * hour, Outcome::Loss, Some(-15)),
+            m("a", now - 4 * hour, Outcome::Win, None),
+            m("old", now - 30 * hour, Outcome::Win, Some(25)),
+        ];
+        let s = session(&matches, now).unwrap();
+        assert_eq!((s.games, s.wins, s.losses), (3, 2, 1));
+        assert_eq!((s.rr, s.ranked), (5, 2));
+        // Plus rien depuis 10 h : pas de session en cours.
+        assert_eq!(session(&matches, now + 10 * hour), None);
+        assert_eq!(session(&[], now), None);
     }
 
     #[test]

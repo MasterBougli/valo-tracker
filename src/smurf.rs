@@ -23,11 +23,26 @@ fn typical_headshot_percent(tier: u32) -> f32 {
     }
 }
 
+/// Rangs d'écart (3 paliers = un rang) avec l'acte précédent à partir
+/// desquels le joueur est vu comme quelqu'un qui remonte, pas comme un smurf.
+const RETURNING_GAP: u32 = 3;
+
 /// Raisons qui font penser à un smurf, ou `None` si rien de net.
-pub fn assess(tier: u32, account_level: Option<u32>, stats: &Aggregate) -> Option<Vec<String>> {
+///
+/// `previous_tier` : rang de son dernier acte classé, s'il est visible.
+pub fn assess(
+    tier: u32,
+    previous_tier: Option<u32>,
+    account_level: Option<u32>,
+    stats: &Aggregate,
+) -> Option<Vec<String>> {
     // Non classé dans l'acte : pas de rang auquel comparer (un très bon joueur
     // qui n'a pas encore joué cet acte serait signalé à tort).
     if !(3..=MAX_TIER).contains(&tier) || stats.matches < MIN_MATCHES {
+        return None;
+    }
+    // Bien plus haut à l'acte d'avant : il remonte à son niveau.
+    if previous_tier.is_some_and(|p| p >= tier + RETURNING_GAP) {
         return None;
     }
     let mut reasons = Vec::new();
@@ -82,7 +97,7 @@ mod tests {
     fn flags_strong_low_rank_player() {
         // Argent, K/D 2, ACS 300, 35 % HS, 5 victoires sur 5, niveau 22.
         let stats = agg(5, 5, 100, 50, 30_000, 70, 130);
-        let reasons = assess(10, Some(22), &stats).unwrap();
+        let reasons = assess(10, None, Some(22), &stats).unwrap();
         assert!(reasons.iter().any(|r| r.contains("niveau 22")));
         assert!(reasons.len() >= 4);
     }
@@ -90,23 +105,32 @@ mod tests {
     #[test]
     fn average_player_is_not_flagged() {
         let stats = agg(5, 3, 70, 68, 20_000, 18, 82);
-        assert_eq!(assess(10, Some(15), &stats), None, "niveau bas mais jeu normal");
+        assert_eq!(assess(10, None, Some(15), &stats), None, "niveau bas mais jeu normal");
     }
 
     #[test]
     fn high_ranks_and_small_samples_are_ignored() {
         let strong = agg(5, 5, 100, 50, 30_000, 70, 130);
-        assert_eq!(assess(24, Some(10), &strong), None, "Immortel");
-        assert_eq!(assess(0, Some(10), &strong), None, "non classé dans l'acte");
-        assert_eq!(assess(10, Some(10), &agg(2, 2, 40, 20, 12_000, 30, 50)), None, "2 parties");
+        assert_eq!(assess(24, None, Some(10), &strong), None, "Immortel");
+        assert_eq!(assess(0, None, Some(10), &strong), None, "non classé dans l'acte");
+        assert_eq!(assess(10, None, Some(10), &agg(2, 2, 40, 20, 12_000, 30, 50)), None, "2 parties");
+    }
+
+    #[test]
+    fn returning_higher_player_is_not_flagged() {
+        let strong = agg(5, 5, 100, 50, 30_000, 70, 130);
+        // Argent 2 maintenant, Or 3 à l'acte d'avant : il remonte.
+        assert_eq!(assess(10, Some(14), Some(200), &strong), None);
+        // Argent 3 à l'acte d'avant : rien n'explique l'écart.
+        assert!(assess(10, Some(11), Some(22), &strong).is_some());
     }
 
     #[test]
     fn hidden_level_needs_more_play_signals() {
         // Niveau caché : il faut trois signaux de jeu.
         let two_signals = agg(5, 3, 100, 50, 30_000, 18, 82);
-        assert_eq!(assess(10, None, &two_signals), None);
+        assert_eq!(assess(10, None, None, &two_signals), None);
         let three = agg(5, 5, 100, 50, 30_000, 18, 82);
-        assert!(assess(10, None, &three).is_some());
+        assert!(assess(10, None, None, &three).is_some());
     }
 }

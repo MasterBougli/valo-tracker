@@ -43,6 +43,44 @@ impl QueueFilter {
     }
 }
 
+/// Raccourci clavier global pour afficher ou cacher la fenêtre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToggleKey {
+    Off,
+    CtrlShiftF9,
+    CtrlShiftF10,
+    CtrlAltV,
+}
+
+impl ToggleKey {
+    pub const ALL: [ToggleKey; 4] = [
+        ToggleKey::Off,
+        ToggleKey::CtrlShiftF9,
+        ToggleKey::CtrlShiftF10,
+        ToggleKey::CtrlAltV,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ToggleKey::Off => "Aucun",
+            ToggleKey::CtrlShiftF9 => "Ctrl + Maj + F9",
+            ToggleKey::CtrlShiftF10 => "Ctrl + Maj + F10",
+            ToggleKey::CtrlAltV => "Ctrl + Alt + V",
+        }
+    }
+
+    /// Modificateurs et touche Windows (`MOD_ALT` = 1, `MOD_CONTROL` = 2,
+    /// `MOD_SHIFT` = 4 ; codes de touches virtuelles).
+    pub fn binding(self) -> Option<(u32, u32)> {
+        match self {
+            ToggleKey::Off => None,
+            ToggleKey::CtrlShiftF9 => Some((2 | 4, 0x78)),
+            ToggleKey::CtrlShiftF10 => Some((2 | 4, 0x79)),
+            ToggleKey::CtrlAltV => Some((2 | 1, 0x56)),
+        }
+    }
+}
+
 pub const LIVE_MATCH_CHOICES: [usize; 3] = [5, 10, 20];
 pub const HISTORY_CHOICES: [usize; 3] = [20, 50, 100];
 
@@ -62,6 +100,13 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// Badge « smurf ? » à côté des joueurs qui jouent nettement au-dessus de leur rang.
     pub show_smurf: bool,
+    /// Retenir les joueurs visibles de tes parties et signaler ceux que tu recroises.
+    pub show_encounters: bool,
+    /// Son (et barre des tâches qui clignote) au début de la sélection d'agent.
+    pub alert_agent_select: bool,
+    pub toggle_key: ToggleKey,
+    /// Une requête à GitHub au démarrage pour savoir s'il y a une nouvelle version.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -74,6 +119,11 @@ impl Default for Settings {
             compact: false,
             close_to_tray: false,
             show_smurf: true,
+            show_encounters: true,
+            alert_agent_select: true,
+            // Rarement pris ailleurs (Ctrl + Alt + V est le collage spécial d'Office).
+            toggle_key: ToggleKey::CtrlShiftF9,
+            check_updates: true,
         }
     }
 }
