@@ -2,7 +2,7 @@
 
 Chaque section devient le texte de la release GitHub du même numéro.
 
-## [0.4.1] - à venir
+## [0.4.1] - 2026-12-14
 
 - **Immortel et Radiant** : les noms de rang ne sont plus coupés à gauche de la
   courbe de RR, et le tableau de la partie en cours tient dans la fenêtre même
