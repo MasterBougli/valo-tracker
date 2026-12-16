@@ -154,6 +154,19 @@ impl RemoteApi {
             .unwrap_or_default())
     }
 
+    /// Sanctions du compte connecté (le jeton dit de quel compte il s'agit).
+    pub async fn penalties(&self) -> Result<PenaltiesResponse> {
+        let url = format!("{}/restrictions/v3/penalties", self.pd);
+        Ok(self.get(&url).await?.unwrap_or_default())
+    }
+
+    /// Niveau du compte connecté. Refusé par le jeu pour tout autre compte.
+    pub async fn account_level(&self, puuid: &str) -> Result<Option<u32>> {
+        let url = format!("{}/account-xp/v1/players/{puuid}", self.pd);
+        let xp: Option<AccountXp> = self.get(&url).await?;
+        Ok(xp.and_then(|x| x.progress).map(|p| p.level))
+    }
+
     pub async fn mmr(&self, puuid: &str) -> Result<Mmr> {
         let url = format!("{}/mmr/v1/players/{puuid}", self.pd);
         Ok(self.get(&url).await?.unwrap_or_default())
@@ -249,7 +262,7 @@ impl RemoteApi {
 
 /// Nom court d'un endpoint pour les messages d'erreur (sans PUUID ni jeton).
 fn describe(url: &str) -> &'static str {
-    let known: [(&str, &str); 9] = [
+    let known: [(&str, &str); 11] = [
         ("/core-game/v1/players/", t!("partie en cours", "current match")),
         ("/core-game/v1/matches/", t!("détails de la partie en cours", "current match details")),
         ("/pregame/", t!("sélection d'agent", "agent select")),
@@ -257,6 +270,8 @@ fn describe(url: &str) -> &'static str {
         ("/name-service/", t!("pseudos", "player names")),
         ("/competitiveupdates", t!("évolution des RR", "RR changes")),
         ("/mmr/", t!("rang", "rank")),
+        ("/restrictions/", t!("sanctions", "penalties")),
+        ("/account-xp/", t!("niveau", "level")),
         ("/match-history/", t!("historique", "history")),
         ("/match-details/", t!("détails de partie", "match details")),
     ];

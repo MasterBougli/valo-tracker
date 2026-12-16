@@ -1,4 +1,4 @@
-//! Fenêtre : onglets Partie en cours, Mes parties, Progression et Paramètres.
+//! Fenêtre : onglets Partie en cours, Mes parties, Progression, Mes comptes et Paramètres.
 //! Ne se redessine que quand les données changent ou que la souris bouge.
 
 use crate::advanced::AdvancedLine;
@@ -24,6 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
+mod accounts_tab;
 mod badges;
 mod chart;
 mod detail;
@@ -69,6 +70,7 @@ enum Tab {
     Live,
     History,
     Progress,
+    Accounts,
     Settings,
 }
 
@@ -128,6 +130,7 @@ impl TrackerApp {
         let tab = match std::env::var("VALO_DEMO").as_deref() {
             Ok("history" | "detail") => Tab::History,
             Ok("progress") => Tab::Progress,
+            Ok("accounts") => Tab::Accounts,
             Ok("settings") => Tab::Settings,
             _ => Tab::Live,
         };
@@ -309,6 +312,7 @@ impl eframe::App for TrackerApp {
                 ui.selectable_value(&mut self.tab, Tab::Live, t!("Partie en cours", "Live match"));
                 ui.selectable_value(&mut self.tab, Tab::History, t!("Mes parties", "My matches"));
                 ui.selectable_value(&mut self.tab, Tab::Progress, t!("Progression", "Progress"));
+                ui.selectable_value(&mut self.tab, Tab::Accounts, t!("Mes comptes", "My accounts"));
                 ui.selectable_value(&mut self.tab, Tab::Settings, t!("Paramètres", "Settings"));
             });
             if let Some(err) = &snap.error {
@@ -344,6 +348,7 @@ impl eframe::App for TrackerApp {
             Tab::Live => self.live_tab(ui, &snap),
             Tab::History => self.history_tab(ui, &snap),
             Tab::Progress => self.progress_tab(ui, &snap),
+            Tab::Accounts => self.accounts_tab(ui, &snap),
             Tab::Settings => self.settings_tab(ui, &snap),
         });
         self.detail_window(ui.ctx(), &snap);
@@ -377,6 +382,13 @@ impl TrackerApp {
                  seulement ta propre ligne, pas les stats des autres joueurs.",
                 "Your matches are kept on this PC (%LOCALAPPDATA%\\valo-tracker): \
                  only your own row, not other players' stats."
+            )
+            .to_string(),
+            Tab::Accounts => t!(
+                "Tes comptes vus sur ce PC. Tout reste sur ce PC : aucun mot de passe ni session \
+                 n'est lu, rien n'est envoyé ailleurs.",
+                "Your accounts seen on this PC. Everything stays on this PC: no password or session \
+                 is read, nothing is sent anywhere else."
             )
             .to_string(),
             Tab::Settings => format!("Valo Tracker {}", env!("CARGO_PKG_VERSION")),

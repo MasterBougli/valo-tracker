@@ -5,6 +5,7 @@
 // En premier : les macros `t!` et `tf!` servent dans tous les modules.
 #[macro_use]
 mod i18n;
+mod accounts;
 mod advanced;
 mod content;
 mod encounters;

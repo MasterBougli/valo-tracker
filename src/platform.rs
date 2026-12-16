@@ -105,9 +105,25 @@ pub const VALORANT_PROCESS: &str = "VALORANT-Win64-Shipping.exe";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "ValoTracker";
 
+/// Date et heure locales d'un instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalTime {
+    pub year: u32,
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub minute: u32,
+}
+
 /// Heure locale (0 à 23) d'un instant en millisecondes depuis 1970, avec le
 /// fuseau et l'heure d'été de ce PC à cette date.
 pub fn local_hour(unix_millis: u64) -> u32 {
+    local_time(unix_millis).map_or(((unix_millis / 3_600_000) % 24) as u32, |t| t.hour)
+}
+
+/// Date et heure locales d'un instant en millisecondes depuis 1970, avec le
+/// fuseau et l'heure d'été de ce PC à cette date.
+pub fn local_time(unix_millis: u64) -> Option<LocalTime> {
     // FILETIME : centaines de nanosecondes depuis 1601.
     let ticks = unix_millis.saturating_mul(10_000) + 116_444_736_000_000_000;
     let ft = FILETIME {
@@ -121,9 +137,15 @@ pub fn local_hour(unix_millis: u64) -> u32 {
         if FileTimeToSystemTime(&ft, &mut utc) == 0
             || SystemTimeToTzSpecificLocalTime(null(), &utc, &mut local) == 0
         {
-            return ((unix_millis / 3_600_000) % 24) as u32;
+            return None;
         }
-        u32::from(local.wHour)
+        Some(LocalTime {
+            year: u32::from(local.wYear),
+            month: u32::from(local.wMonth),
+            day: u32::from(local.wDay),
+            hour: u32::from(local.wHour),
+            minute: u32::from(local.wMinute),
+        })
     }
 }
 

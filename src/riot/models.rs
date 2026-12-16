@@ -163,6 +163,53 @@ pub struct NameEntry {
     pub tag_line: String,
 }
 
+/// `GET restrictions/v3/penalties` : les sanctions du compte connecté (le jeu
+/// ne les donne pour aucun autre compte).
+#[derive(Debug, Default, Deserialize)]
+pub struct PenaltiesResponse {
+    #[serde(rename = "Penalties", default)]
+    pub penalties: Option<Vec<ApiPenalty>>,
+    #[serde(rename = "Infractions", default)]
+    pub infractions: Option<Vec<ApiInfraction>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ApiPenalty {
+    /// Ex. `2026-12-24T21:51:46.591Z`.
+    #[serde(rename = "Expiry", default)]
+    pub expiry: Option<String>,
+    #[serde(rename = "IssuingGameStartUnixMillis", default)]
+    pub issued_millis: Option<i64>,
+    #[serde(rename = "InfractionID", default)]
+    pub infraction_id: Option<String>,
+    /// Le reste, dont un champ `…Effect` par type de sanction : celui qui
+    /// s'applique est rempli, les autres sont à `null`.
+    #[serde(flatten)]
+    pub rest: HashMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ApiInfraction {
+    #[serde(rename = "ID", default)]
+    pub id: String,
+    /// Motif, ex. `comms`.
+    #[serde(rename = "RatingName", default)]
+    pub rating_name: String,
+}
+
+/// `GET account-xp/v1/players/{puuid}` : seulement pour le compte connecté.
+#[derive(Debug, Default, Deserialize)]
+pub struct AccountXp {
+    #[serde(rename = "Progress", default)]
+    pub progress: Option<XpProgress>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct XpProgress {
+    #[serde(rename = "Level", default)]
+    pub level: u32,
+}
+
 /// `GET mmr/v1/players/{puuid}`
 #[derive(Debug, Default, Deserialize)]
 pub struct Mmr {

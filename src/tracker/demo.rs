@@ -247,6 +247,54 @@ pub fn demo_snapshot() -> Snapshot {
     players[5].group = Some(1);
     players[8].group = Some(1);
 
+    // Tes comptes : le compte connecté, des comptes déjà lus (avec ou sans
+    // sanction) et un compte trouvé sur le PC mais jamais lu.
+    let accounts = {
+        use crate::accounts::{Penalty, PenaltyKind, QueueScope};
+        const DAY: u64 = 86_400_000;
+        let penalty = |kind: PenaltyKind, ends_in_days: i64, reason: &str| Penalty {
+            kind,
+            expiry_millis: Some(now.saturating_add_signed(ends_in_days * DAY as i64 + 5 * 3_600_000)),
+            issued_millis: Some(now - 6 * DAY),
+            reason: Some(reason.to_string()),
+        };
+        let account = |id: &str, name: &str, level: Option<u32>, r: Rank, days_ago: u64, penalties: Vec<Penalty>| Account {
+            puuid: id.to_string(),
+            shard: "eu".to_string(),
+            name: Some(name.to_string()),
+            rank: Some(r),
+            rank_at: Some(now),
+            level,
+            penalties,
+            seen_at: level.map(|_| now - days_ago * DAY),
+            last_played: Some(now - days_ago * DAY - 3_600_000),
+            removed: false,
+        };
+        let list = vec![
+            account("demo-moi", "Moi#EUW", Some(287), own_rank, 0, Vec::new()),
+            account("demo-2", "MoiDeux#EUW", Some(64), rank(19, 48, Some(20), Some(18), Some(21)), 2, vec![
+                penalty(PenaltyKind::QueueRestriction(QueueScope::Competitive), 3, "afk"),
+            ]),
+            account("demo-3", "Tilt#EUW", Some(143), rank(21, 20, Some(21), Some(22), Some(23)), 6, vec![
+                penalty(PenaltyKind::QueueRestriction(QueueScope::All), 8, "comms"),
+                penalty(PenaltyKind::Warning("TEXT_CHAT_BANNED_RANKED_BAN".to_string()), -6, "comms"),
+            ]),
+            account("demo-4", "Entrainement#FR", Some(31), rank(12, 12, Some(12), None, Some(12)), 12, Vec::new()),
+            account("demo-5", "VieuxCompte#0001", Some(112), rank(0, 0, None, Some(16), Some(17)), 45, vec![
+                penalty(PenaltyKind::Warning("AFK_WARNING".to_string()), -40, "afk"),
+            ]),
+            account("demo-6", "Detente#EUW", None, rank(11, 61, Some(12), Some(10), Some(13)), 210, Vec::new()),
+        ];
+        AccountsView {
+            list: Arc::new(crate::accounts::visible(&list, Some("demo-moi"))),
+            connected: Some("demo-moi".to_string()),
+            removed: 0,
+            loading: false,
+            error: None,
+            refreshed_at: Some(now - 120_000),
+        }
+    };
+
     Snapshot {
         status: t!("Partie en cours", "Live match").to_string(),
         error: None,
@@ -271,6 +319,7 @@ pub fn demo_snapshot() -> Snapshot {
             rank: Some(own_rank),
             act: Some("demo-act".to_string()),
         },
+        accounts,
         content: Arc::new(Content::demo()),
         update: UpdateCheck::UpToDate { at: now - 600_000 },
         detail: None,

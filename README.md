@@ -9,7 +9,7 @@
 Petit tracker VALORANT pour Windows, écrit en Rust. Il remplace l'app Overwolf sans sa
 consommation : **un seul fichier `.exe`, 0 % de CPU au repos**, aucune installation.
 
-![Valo Tracker : partie en cours, sélection d'agent, historique, progression](docs/demo.gif)
+![Valo Tracker : partie en cours, sélection d'agent, historique, progression, comptes](docs/demo.gif)
 
 - **Partie en cours** : rang (et celui de l'acte précédent), meilleur rang, K/D/A, %HS, ACS,
   victoires et série en cours de chaque joueur visible, ses stats sur l'agent qu'il joue, les
@@ -24,6 +24,8 @@ consommation : **un seul fichier `.exe`, 0 % de CPU au repos**, aucune installat
 - **Progression** : ta courbe de RR, ton objectif de rang (« encore ~4 victoires »), tes
   tendances, tes stats avancées (premiers kills, KAST, clutchs), par arme, ton économie, et tes
   stats par agent, par carte et selon l'heure.
+- **Mes comptes** : tous tes comptes qui ont joué sur ce PC, avec leur rang, leur niveau et
+  leurs sanctions en cours.
 - **Images du jeu** : portraits des agents, insignes de rang, cartes et armes (désactivable).
 - **En français ou en anglais**, au choix dans les paramètres.
 - **Zone de notification**, **raccourci clavier** et **ouverture automatique** au lancement de
@@ -195,6 +197,31 @@ ne comptent que les modes avec spike (pas le combat à mort ni l'escalade).
 
 ![Progression : tendances, répartition des tirs, armes, économie](docs/progression-bas.png)
 
+### Mes comptes
+
+![Mes comptes](docs/mes-comptes.png)
+
+Un résumé de tous tes comptes, sans avoir à te connecter à chacun pour vérifier.
+
+- **D'où vient la liste** : le jeu garde un dossier de réglages par compte qui a joué sur ce PC.
+  Le tracker lit seulement le **nom** de ces dossiers, et ajoute le compte connecté au Riot
+  Client. Impossible d'ajouter un compte en tapant un pseudo : la liste ne sert pas à suivre
+  quelqu'un d'autre.
+- **Rang et meilleur rang** : mis à jour pour tous les comptes dès qu'un de tes comptes est
+  connecté, puis toutes les 30 minutes (bouton **Rafraîchir**).
+- **Niveau et sanctions** : le jeu ne les donne qu'au **compte connecté**. Pour les autres,
+  le tracker affiche les dernières valeurs lues, et la colonne *Vu connecté* dit de quand elles
+  datent. « — » veut dire jamais lu : connecte-toi une fois à ce compte avec le tracker ouvert.
+- **Sanctions** : la plus grave en cours et le temps restant (« Classé bloqué · encore 3 j »).
+  Survole la cellule pour le détail : date de fin, motif (AFK, communication…), et les sanctions
+  terminées. Types reconnus : files bloquées, attente avant de relancer, pénalité de RR,
+  restriction de communication, Premier bloqué, ban du jeu, avertissement.
+- **Retirer** : enlève un compte de la liste (celui d'un ami qui a joué chez toi, par exemple) et
+  efface ce que le tracker en gardait. Il ne revient que si tu t'y connectes, ou avec
+  *Réafficher les comptes retirés*.
+
+Le tracker ne change pas de compte à ta place et ne lit ni mot de passe ni session enregistrée.
+
 ### Paramètres
 
 ![Paramètres](docs/parametres.png)
@@ -235,6 +262,7 @@ ne comptent que les modes avec spike (pas le combat à mort ni l'escalade).
 | Toi sur la carte, toi avec l'agent | Tes parties gardées sur le PC, dans le mode de la partie | Non |
 | Stats avancées | Tes parties gardées sur le PC qui ont le détail des manches | Filtre de mode de l'onglet |
 | Joueurs déjà croisés | Tes **300** dernières parties suivies par l'app | Non |
+| Mes comptes | Aucune partie : le rang actuel de chaque compte | Non |
 
 Plus de parties donne des stats plus fiables, mais le tableau met plus longtemps à se remplir
 (chaque partie est une requête aux serveurs de Riot).
@@ -282,6 +310,12 @@ et l'équipe anti-triche de Riot ont accès à des données qu'aucun tracker ne 
   « valo-tracker » comme seul identifiant. Rien sur toi ni sur tes parties. Désactivable dans
   les paramètres.
 - **Détail d'une partie** : seulement ta ligne, aucun autre joueur.
+- **Mes comptes** : la liste vient des noms des dossiers de réglages du jeu
+  (`%LOCALAPPDATA%\VALORANT\Saved\Config`) et du compte connecté, jamais d'un pseudo tapé. Le
+  tracker ne lit pas les sessions enregistrées du Riot Client ni aucun mot de passe. Le niveau et
+  les sanctions ne sont demandés que pour le compte connecté. Pour tes autres comptes, il demande
+  seulement le pseudo et le rang, comme pour un joueur visible d'une partie, et respecte le badge
+  d'acte caché. Tout est gardé dans `%LOCALAPPDATA%\valo-tracker\comptes.json`, sur ton PC.
 - **Images du jeu** : téléchargées depuis `media.valorant-api.com`, des fichiers fixes sans
   rapport avec les joueurs. Toute la liste est prise d'un coup, une seule fois : les requêtes ne
   disent donc ni quelle carte tu joues, ni avec quels agents. Elles sont gardées dans
@@ -296,7 +330,8 @@ et l'équipe anti-triche de Riot ont accès à des données qu'aucun tracker ne 
     joueurs qui ne masquaient pas leur nom, et s'ils étaient avec toi ou contre toi. Rien
     d'autre : ni pseudo, ni stats. Le fichier reste sur ton PC.
 
-  Le bouton *Vider le cache* efface les deux.
+  Le bouton *Vider le cache* efface les deux. Il ne touche pas à la liste de tes comptes :
+  utilise le bouton *Retirer* de chaque compte.
 - **Profils « privés » de tracker.gg** : ce réglage n'existe que chez tracker.gg et le jeu ne le
   transmet pas. Le seul choix de confidentialité que l'app peut voir et respecter est
   « Masquer mon nom ».
@@ -366,6 +401,8 @@ tag échoue tout de suite si elle manque.
 | Ton groupe, pour ne pas signaler tes amis | Serveur GLZ (`parties`) |
 | Pseudos, rangs, historique, détails des parties, RR | Serveur PD (`name-service`, `mmr`, `match-history`, `match-details`, `competitiveupdates`) |
 | Dates des actes (rang de l'acte précédent) | Serveur shared (`content-service`) |
+| Tes comptes vus sur ce PC | Noms des dossiers de `%LOCALAPPDATA%\VALORANT\Saved\Config` |
+| Niveau et sanctions du compte connecté | Serveur PD (`account-xp`, `restrictions`) |
 | Noms des agents, des cartes et des armes | valorant-api.com (données statiques, rien sur les joueurs) |
 | Images des agents, rangs, cartes, armes et rôles | media.valorant-api.com (une seule fois, désactivable) |
 | Nouvelle version | api.github.com (au démarrage puis toutes les 6 heures, désactivable) |
@@ -395,6 +432,7 @@ src/
     snapshot.rs      l'état partagé avec la fenêtre
     live.rs          sélection d'agent et partie en cours
     own.rs           ton historique, le récap, le détail d'une partie
+    accounts.rs      mise à jour de la liste de tes comptes
     update.rs        nouvelle version sur GitHub
     assets.rs        téléchargement des images du jeu
     demo.rs          fausses données (captures d'écran)
@@ -404,6 +442,7 @@ src/
     my_matches.rs    Mes parties
     detail.rs        une partie manche par manche
     progress.rs      Progression
+    accounts_tab.rs  Mes comptes
     insights.rs      objectif de rang, tendances, armes, économie, heure
     chart.rs         courbe de RR, petites courbes, jauges et barres
     pictures.rs      images du jeu (agents, rangs, cartes, armes, rôles)
@@ -413,6 +452,7 @@ src/
   images.rs        images du jeu : noms de fichiers, téléchargement
   journal.rs       journal d'erreurs local
   encounters.rs    joueurs déjà croisés
+  accounts.rs      tes comptes : dossiers du jeu, sanctions, fichier comptes.json
   advanced.rs      manche par manche : premiers kills, KAST, clutchs, armes, économie
   stats.rs         KDA, %HS, ACS, victoires, séries, groupes probables, rangs
   history.rs       tes parties, courbe de RR, session, cache disque

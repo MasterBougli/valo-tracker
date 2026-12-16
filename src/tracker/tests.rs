@@ -227,3 +227,38 @@ fn live_own_history() {
         }
     });
 }
+
+/// Avec le Riot Client ouvert : `cargo test live_accounts -- --ignored --nocapture`.
+/// N'affiche ni pseudo ni identifiant.
+#[test]
+#[ignore]
+fn live_accounts() {
+    let (mut tracker, shared) = tracker();
+    tracker.load_accounts();
+    let found = shared.lock().unwrap().accounts.list.len();
+    println!("avant toute requête : {found} compte(s) trouvés sur ce PC");
+    let result = runtime().block_on(tracker.cycle());
+    assert!(result.is_ok(), "{result:?}");
+    let snap = shared.lock().unwrap().clone();
+    let view = &snap.accounts;
+    println!("statut : {} ; erreur : {:?}", snap.status, view.error);
+    assert!(view.connected.is_some(), "aucun compte connecté");
+    let now = history::now_millis();
+    for (i, a) in view.list.iter().enumerate() {
+        let connected = view.connected.as_deref() == Some(a.puuid.as_str());
+        let rank = a.rank.map(|r| format!("{} {} RR", content::tier_name(r.tier), r.ranked_rating));
+        let active: Vec<String> = a.active_penalties(now).iter().map(|p| p.kind.label()).collect();
+        println!(
+            "compte {} : connecté = {connected} ; pseudo lu = {} ; niveau lu = {} ; rang = {rank:?} ; \
+             sanctions lues = {} ({} connues, en cours : {active:?}) ; dernière utilisation = {:?}",
+            i + 1,
+            a.name.is_some(),
+            a.level.is_some(),
+            a.seen_at.is_some(),
+            a.penalties.len(),
+            a.last_played.map(|t| history::relative_time(t, now)),
+        );
+    }
+    let me = view.list.iter().find(|a| view.connected.as_deref() == Some(a.puuid.as_str())).unwrap();
+    assert!(me.level.is_some() && me.seen_at.is_some() && me.name.is_some() && me.rank.is_some());
+}

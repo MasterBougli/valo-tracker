@@ -248,7 +248,8 @@ impl Aggregate {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Rank {
     /// 0-2 : non classé ; 3 : Fer 1 ; … ; 27 : Radiant.
     pub tier: u32,

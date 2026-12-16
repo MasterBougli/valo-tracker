@@ -9,7 +9,7 @@
 A small VALORANT tracker for Windows, written in Rust. It replaces the Overwolf app without
 the resource cost: **a single `.exe` file, 0% CPU when idle**, no installation.
 
-![Valo Tracker: live match, agent select, match history, progress](docs/en/demo.gif)
+![Valo Tracker: live match, agent select, match history, progress, accounts](docs/en/demo.gif)
 
 - **Live match**: rank (and last act's rank), peak rank, K/D/A, HS%, ACS, win rate and current
   streak for every visible player, their stats on the agent they play, likely parties, and a
@@ -24,6 +24,8 @@ the resource cost: **a single `.exe` file, 0% CPU when idle**, no installation.
 - **Progress**: your RR curve, your rank goal ("~4 more wins"), your trends, your advanced stats
   (first kills, KAST, clutches), per weapon, your economy, and your stats per agent, per map and
   by time of day.
+- **My accounts**: all your accounts that played on this PC, with their rank, level and
+  current penalties.
 - **Game images**: agent portraits, rank badges, maps and weapons (can be turned off).
 - **In English or French**, your choice in the settings.
 - **Notification area**, **keyboard shortcut** and **auto-open** when VALORANT starts.
@@ -188,6 +190,31 @@ with a spike (not Deathmatch or Escalation).
 
 ![Progress: trends, where your shots land, weapons, economy](docs/en/progress-bottom.png)
 
+### My accounts
+
+![My accounts](docs/en/my-accounts.png)
+
+A summary of all your accounts, without signing in to each one to check.
+
+- **Where the list comes from**: the game keeps one settings folder per account that played on
+  this PC. The tracker only reads the **name** of those folders, and adds the account signed in
+  to the Riot Client. You can't add an account by typing a name: the list isn't meant for
+  following someone else.
+- **Rank and peak rank**: updated for every account as soon as one of your accounts is signed
+  in, then every 30 minutes (**Refresh** button).
+- **Level and penalties**: the game only gives them to the **signed-in account**. For the
+  others, the tracker shows the last values it read, and the *Last signed in* column says how
+  old they are. "—" means never read: sign in to that account once with the tracker open.
+- **Penalties**: the most serious current one and the time left ("Competitive blocked · 3 days
+  left"). Hover the cell for details: end date, reason (AFK, communication…), and penalties that
+  have ended. Known types: queues blocked, queue delay, RR penalty, communication restriction,
+  Premier blocked, game ban, warning.
+- **Remove**: takes an account off the list (a friend's who played at your place, for example)
+  and erases what the tracker kept about it. It only comes back if you sign in to it, or with
+  *Show removed accounts again*.
+
+The tracker doesn't switch accounts for you and reads no password or saved session.
+
 ### Settings
 
 ![Settings](docs/en/settings.png)
@@ -227,6 +254,7 @@ with a spike (not Deathmatch or Escalation).
 | You on the map, you with the agent | Your matches kept on the PC, in the match's mode | No |
 | Advanced stats | Your matches kept on the PC that have round details | The tab's mode filter |
 | Players you've met before | Your last **300** matches tracked by the app | No |
+| My accounts | No matches: each account's current rank | No |
 
 More matches give more reliable stats, but the table takes longer to fill in (each match is a
 request to Riot's servers).
@@ -274,6 +302,12 @@ can see.
   "valo-tracker" as the only identifier. Nothing about you or your matches. Can be turned off in
   the settings.
 - **Match details**: only your line, no other player.
+- **My accounts**: the list comes from the names of the game's settings folders
+  (`%LOCALAPPDATA%\VALORANT\Saved\Config`) and from the signed-in account, never from a typed
+  name. The tracker doesn't read the Riot Client's saved sessions or any password. Level and
+  penalties are only requested for the signed-in account. For your other accounts it only asks
+  for the name and rank, as for a visible player in a match, and respects a hidden act badge.
+  Everything is kept in `%LOCALAPPDATA%\valo-tracker\comptes.json`, on your PC.
 - **Game images**: downloaded from `media.valorant-api.com`, fixed files unrelated to players.
   The whole list is fetched at once, a single time, so the requests say neither which map you
   play nor with which agents. They are kept in `%LOCALAPPDATA%\valo-tracker\images`.
@@ -287,7 +321,8 @@ can see.
     players who weren't hiding their name, and whether they were with you or against you.
     Nothing else: no name, no stats. The file stays on your PC.
 
-  The *Clear cache* button erases both.
+  The *Clear cache* button erases both. It leaves your accounts list alone: use each account's
+  *Remove* button.
 - **"Private" tracker.gg profiles**: this setting only exists on tracker.gg and the game doesn't
   pass it on. The only privacy choice the app can see and respect is "Hide my name".
 
@@ -355,6 +390,8 @@ the tag fails right away if it is missing.
 | Your party, so your friends aren't flagged | GLZ server (`parties`) |
 | Names, ranks, history, match details, RR | PD server (`name-service`, `mmr`, `match-history`, `match-details`, `competitiveupdates`) |
 | Act dates (previous act rank) | Shared server (`content-service`) |
+| Your accounts seen on this PC | Folder names in `%LOCALAPPDATA%\VALORANT\Saved\Config` |
+| Level and penalties of the signed-in account | PD server (`account-xp`, `restrictions`) |
 | Agent, map and weapon names | valorant-api.com (static data, nothing about players) |
 | Images of agents, ranks, maps, weapons and roles | media.valorant-api.com (once, can be turned off) |
 | New version | api.github.com (at startup then every 6 hours, can be turned off) |
@@ -384,6 +421,7 @@ src/
     snapshot.rs      the state shared with the window
     live.rs          agent select and live match
     own.rs           your history, the recap, match details
+    accounts.rs      refreshing your accounts list
     update.rs        new version on GitHub
     assets.rs        download of the game images
     demo.rs          fake data (screenshots)
@@ -393,6 +431,7 @@ src/
     my_matches.rs    My matches
     detail.rs        one match round by round
     progress.rs      Progress
+    accounts_tab.rs  My accounts
     insights.rs      rank goal, trends, weapons, economy, time of day
     chart.rs         RR curve, small curves, gauges and bars
     pictures.rs      game images (agents, ranks, maps, weapons, roles)
@@ -402,6 +441,7 @@ src/
   images.rs        game images: file names, download
   journal.rs       local error log
   encounters.rs    players you've met before
+  accounts.rs      your accounts: game folders, penalties, comptes.json file
   advanced.rs      round by round: first kills, KAST, clutches, weapons, economy
   stats.rs         KDA, HS%, ACS, wins, streaks, likely parties, ranks
   history.rs       your matches, RR curve, session, disk cache

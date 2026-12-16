@@ -11,6 +11,27 @@ pub enum Command {
     MatchDetail(String),
     /// Vérifier tout de suite s'il y a une nouvelle version.
     CheckUpdate,
+    /// Mettre à jour la liste de tes comptes.
+    RefreshAccounts,
+    /// Retirer un compte de la liste (son PUUID).
+    RemoveAccount(String),
+    /// Remettre dans la liste les comptes retirés.
+    RestoreAccounts,
+}
+
+/// Tes comptes, pour l'onglet « Mes comptes ».
+#[derive(Debug, Clone, Default)]
+pub struct AccountsView {
+    /// Le compte connecté d'abord, puis du plus récemment utilisé au plus ancien.
+    pub list: Arc<Vec<Account>>,
+    /// PUUID du compte connecté au Riot Client, s'il y en a un.
+    pub connected: Option<String>,
+    /// Comptes retirés de la liste par l'utilisateur.
+    pub removed: usize,
+    pub loading: bool,
+    pub error: Option<String>,
+    /// Dernière mise à jour réussie ou non (millisecondes depuis 1970).
+    pub refreshed_at: Option<u64>,
 }
 
 /// Où en est la vérification des mises à jour.
@@ -160,6 +181,7 @@ pub struct Snapshot {
     pub game: Option<GameView>,
     pub recap: Option<Recap>,
     pub own: OwnView,
+    pub accounts: AccountsView,
     pub content: Arc<Content>,
     /// Dernière vérification d'une nouvelle version sur GitHub.
     pub update: UpdateCheck,

@@ -2,6 +2,32 @@
 
 Chaque section devient le texte de la release GitHub du même numéro.
 
+## [0.5.0] - 2026-12-16
+
+- **Mes comptes** (nouvel onglet) : tous tes comptes qui ont joué sur ce PC, avec
+  leur rang, leur meilleur rang, leur niveau et leurs sanctions en cours (files
+  bloquées, classé bloqué, restriction de communication, avertissement…) avec
+  le temps restant et le motif.
+  - La liste vient des dossiers de réglages du jeu et du compte connecté, jamais
+    d'un pseudo tapé. Aucun mot de passe ni session n'est lu.
+  - Le jeu ne donne le niveau et les sanctions qu'au compte connecté : pour les
+    autres, l'onglet affiche les dernières valeurs lues et leur date.
+  - Bouton « Retirer » pour enlever un compte de la liste.
+
+<details><summary>English</summary>
+
+- **My accounts** (new tab): all your accounts that played on this PC, with
+  their rank, peak rank, level and current penalties (queues blocked,
+  competitive blocked, communication restriction, warning…) with the time left
+  and the reason.
+  - The list comes from the game's settings folders and the signed-in account,
+    never from a typed name. No password or session is read.
+  - The game only gives level and penalties to the signed-in account: for the
+    others, the tab shows the last values read and their date.
+  - "Remove" button to take an account off the list.
+
+</details>
+
 ## [0.4.1] - 2026-12-14
 
 - **Immortel et Radiant** : les noms de rang ne sont plus coupés à gauche de la

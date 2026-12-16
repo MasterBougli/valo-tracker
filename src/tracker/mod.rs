@@ -9,6 +9,7 @@
 //! - sur le disque : ta propre ligne de chaque partie, et l'identifiant des
 //!   joueurs visibles croisés (voir `encounters`).
 
+use crate::accounts::Account;
 use crate::advanced::{self, Breakdown};
 use crate::content::{self, Content};
 use crate::encounters::{self, Met, Seat, SeenLog};
@@ -26,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
+mod accounts;
 mod assets;
 #[cfg(debug_assertions)]
 mod demo;
@@ -98,6 +100,14 @@ pub struct Tracker {
     want_update_check: bool,
     images_started: bool,
     images_task: Option<tokio::task::JoinHandle<()>>,
+    /// Tes comptes vus sur ce PC (voir `accounts`).
+    accounts: Vec<Account>,
+    accounts_connected: Option<String>,
+    accounts_refreshed: Option<Instant>,
+    accounts_refreshed_at: Option<u64>,
+    /// Compte connecté lors de la dernière mise à jour.
+    accounts_refreshed_for: Option<String>,
+    want_accounts_refresh: bool,
 }
 
 impl Tracker {
@@ -138,10 +148,17 @@ impl Tracker {
             want_update_check: false,
             images_started: false,
             images_task: None,
+            accounts: Vec::new(),
+            accounts_connected: None,
+            accounts_refreshed: None,
+            accounts_refreshed_at: None,
+            accounts_refreshed_for: None,
+            want_accounts_refresh: false,
         })
     }
 
     pub async fn run(mut self) {
+        self.load_accounts();
         loop {
             self.maybe_check_update().await;
             self.ensure_images();
@@ -188,6 +205,9 @@ impl Tracker {
             }
             Command::RefreshHistory => self.want_own_refresh = true,
             Command::CheckUpdate => self.want_update_check = true,
+            Command::RefreshAccounts => self.want_accounts_refresh = true,
+            Command::RemoveAccount(puuid) => self.remove_account(&puuid),
+            Command::RestoreAccounts => self.restore_accounts(),
             Command::MatchDetail(id) => {
                 let cached = self.details.get(&id).cloned();
                 let loading = cached.is_none();
@@ -219,11 +239,13 @@ impl Tracker {
     async fn cycle(&mut self) -> Result<()> {
         let Some(lock) = Lockfile::read()? else {
             self.env = None;
+            self.disconnect_account();
             self.idle(t!("Riot Client non lancé.", "Riot Client is not running."));
             return Ok(());
         };
         let local = LocalApi::new(&lock)?;
         let Ok(ent) = local.entitlements().await else {
+            self.disconnect_account();
             self.idle(t!("Connecte-toi au Riot Client.", "Sign in to the Riot Client."));
             return Ok(());
         };
@@ -239,6 +261,8 @@ impl Tracker {
             self.env = self.detect_env(launch_args.as_deref()).await;
         }
         let Some(env) = &self.env else {
+            // Sans région, rien ne peut être lu : aucun compte n'est donné comme connecté.
+            self.disconnect_account();
             self.idle(if running {
                 t!("Détection de la région…", "Detecting the region…")
             } else {
@@ -247,8 +271,10 @@ impl Tracker {
             return Ok(());
         };
         let api = RemoteApi::new(self.http.clone(), &env.deployment, &env.client_version, &ent)?;
+        let shard = env.deployment.shard.clone();
         let me = ent.subject.clone();
         self.ensure_account(&me);
+        self.connect_account(&me, &shard);
         self.ensure_content().await;
         if let Some(id) = self.want_detail.take() {
             self.load_detail(&api, &me, &id).await;
@@ -282,6 +308,9 @@ impl Tracker {
             // Hors partie : c'est le bon moment pour mettre l'historique à jour.
             if self.want_own_refresh {
                 self.refresh_own(&api, &me).await;
+            }
+            if self.accounts_due() {
+                self.refresh_accounts(&api, &me, &shard).await;
             }
             self.idle(if running {
                 t!("En attente d'une partie…", "Waiting for a match…")
