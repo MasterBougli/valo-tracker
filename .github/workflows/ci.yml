@@ -1,4 +1,5 @@
-# Vérifie chaque push et chaque pull request : lint sans avertissement + tests.
+# Vérifie chaque push et chaque pull request : lint sans avertissement (la version
+# publiée aussi : elle n'a pas la démo) + tests.
 name: CI
 
 on:
@@ -19,4 +20,5 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --release -- -D warnings
       - run: cargo test

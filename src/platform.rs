@@ -1,20 +1,28 @@
 //! Fonctions Windows : instance unique, signal « affiche-toi », processus
-//! VALORANT, lancement au démarrage de la session, raccourci clavier et son.
+//! VALORANT, lancement au démarrage de la session, raccourci clavier, son,
+//! chiffrement pour ton compte Windows et copie d'un login.
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use std::ffi::c_void;
+use std::path::Path;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, FILETIME, GetLastError, HANDLE,
-    INVALID_HANDLE_VALUE, SYSTEMTIME, WAIT_OBJECT_0,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, FILETIME, GetLastError, HANDLE,
+    INVALID_HANDLE_VALUE, LocalFree, SYSTEMTIME, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+use windows_sys::Win32::Security::{
+    InitializeSecurityDescriptor, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SetSecurityDescriptorDacl,
+};
+use windows_sys::Win32::Security::Cryptography::{
+    CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
+};
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows_sys::Win32::System::Threading::{
@@ -99,10 +107,72 @@ pub fn alert_sound() {
     unsafe { MessageBeep(MB_ICONASTERISK) };
 }
 
+/// Chiffre des données pour ton compte Windows (DPAPI) : elles ne se relisent ni
+/// depuis un autre compte, ni sur un autre PC. Un programme lancé dans ta session
+/// peut les relire : c'est une protection contre une copie du fichier, pas contre
+/// un logiciel malveillant.
+pub fn protect(plain: &[u8]) -> Result<Vec<u8>> {
+    let input = blob(plain)?;
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    // SAFETY : `input` pointe sur `plain`, vivant pendant l'appel et seulement lu ;
+    // les pointeurs facultatifs sont nuls ; `out` est rempli si l'appel réussit.
+    let ok = unsafe {
+        CryptProtectData(&input, null(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error()).context("CryptProtectData");
+    }
+    Ok(take(out))
+}
+
+/// Relit des données chiffrées par [`protect`].
+pub fn unprotect(sealed: &[u8]) -> Result<Vec<u8>> {
+    let input = blob(sealed)?;
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    // SAFETY : comme dans `protect` ; la description n'est pas demandée (null).
+    let ok = unsafe {
+        CryptUnprotectData(&input, null_mut(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error()).context("CryptUnprotectData");
+    }
+    Ok(take(out))
+}
+
+fn blob(bytes: &[u8]) -> Result<CRYPT_INTEGER_BLOB> {
+    Ok(CRYPT_INTEGER_BLOB {
+        cbData: u32::try_from(bytes.len())?,
+        pbData: bytes.as_ptr().cast_mut(),
+    })
+}
+
+/// Copie le résultat d'un appel réussi, puis rend sa mémoire à Windows.
+fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
+    if out.pbData.is_null() {
+        return Vec::new();
+    }
+    // SAFETY : après un succès, `pbData` pointe sur `cbData` octets alloués par
+    // Windows, à libérer une seule fois avec LocalFree.
+    unsafe {
+        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData.cast());
+        bytes
+    }
+}
+
+/// Copie un login. Windows ne le garde ni dans l'historique du presse-papiers
+/// (Win + V), ni dans sa synchronisation avec tes autres appareils.
+pub fn copy_private(text: &str) -> Result<()> {
+    use arboard::SetExtWindows;
+    arboard::Clipboard::new()?.set().exclude_from_monitoring().text(text)?;
+    Ok(())
+}
+
 /// Processus du jeu lui-même (le lanceur s'appelle VALORANT.exe).
 pub const VALORANT_PROCESS: &str = "VALORANT-Win64-Shipping.exe";
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const RUN_VALUE: &str = "ValoTracker";
 
 /// Date et heure locales d'un instant.
@@ -169,12 +239,15 @@ impl NamedMutex {
         let name = wide(name);
         // SAFETY : nom terminé par un zéro, attributs par défaut.
         let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
-        if handle.is_null() {
-            // Impossible de vérifier : on laisse l'application démarrer.
-            return Some(Self(handle));
-        }
         // SAFETY : lu juste après CreateMutexW.
-        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        let error = unsafe { GetLastError() };
+        if handle.is_null() {
+            // Accès refusé : ce nom est tenu par une instance lancée en administrateur.
+            // Deux instances écriraient les mêmes fichiers chacune de son côté.
+            // Autre erreur : impossible de vérifier, on laisse l'application démarrer.
+            return (error != ERROR_ACCESS_DENIED).then_some(Self(handle));
+        }
+        if error == ERROR_ALREADY_EXISTS {
             // SAFETY : handle valide, rendu par CreateMutexW.
             unsafe { CloseHandle(handle) };
             return None;
@@ -195,8 +268,23 @@ impl Drop for NamedMutex {
 /// Crée l'événement « affiche-toi » et appelle `on_show` à chaque signal.
 pub fn listen_show_requests(on_show: impl Fn() + Send + 'static) {
     let name = wide(&show_event());
-    // SAFETY : événement à réinitialisation automatique, nom terminé par un zéro.
-    let event = unsafe { CreateEventW(null(), 0, 0, name.as_ptr()) };
+    // SAFETY : événement à réinitialisation automatique, nom terminé par un zéro ;
+    // structures locales de la bonne taille, vivantes pendant les appels.
+    let event = unsafe {
+        // Ouvert à tous (liste d'accès absente) : sinon, une instance lancée en
+        // administrateur n'entendrait pas un lancement normal. Au pire, un autre
+        // programme fait apparaître la fenêtre.
+        let mut descriptor: SECURITY_DESCRIPTOR = std::mem::zeroed();
+        let descriptor = (&raw mut descriptor).cast();
+        InitializeSecurityDescriptor(descriptor, 1);
+        SetSecurityDescriptorDacl(descriptor, 1, null(), 0);
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        CreateEventW(&attributes, 0, 0, name.as_ptr())
+    };
     if event.is_null() {
         return;
     }
@@ -271,12 +359,80 @@ pub fn autostart_enabled() -> bool {
     autostart_command().is_some()
 }
 
+/// Ce qui est enregistré pour lancer automatiquement cet exe.
+fn watch_command(exe: &Path) -> String {
+    format!("\"{}\" --watch", exe.display())
+}
+
+/// Windows ne distingue pas les majuscules dans un chemin.
+fn same_command(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// Est-ce cet exe qui est lancé automatiquement, et pas une autre version ?
+pub fn autostart_is_ours() -> bool {
+    match (autostart_command(), std::env::current_exe()) {
+        (Some(registered), Ok(exe)) => same_command(&registered, &watch_command(&exe)),
+        _ => false,
+    }
+}
+
+/// Exe déplacé ou nouvelle version : le lancement automatique, s'il est activé, passe
+/// à cet exe. Sinon, il rouvrirait l'ancienne version.
+pub fn follow_exe() -> Result<()> {
+    let exe = std::env::current_exe()?;
+    if !is_temporary(&exe, &std::env::temp_dir()) && follow(RUN_KEY, &exe)? && !turned_off(APPROVED_KEY) {
+        spawn_watcher()?;
+    }
+    Ok(())
+}
+
+/// Désactivé dans les applications de démarrage de Windows ? Il garde alors la
+/// commande, et note un nombre impair ici.
+fn turned_off(key: &str) -> bool {
+    let key = wide(key);
+    let value = wide(RUN_VALUE);
+    let mut data = [0u8; 64];
+    let mut size = data.len() as u32;
+    // SAFETY : noms terminés par un zéro, tampon de `size` octets.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_BINARY,
+            null_mut(),
+            data.as_mut_ptr() as *mut c_void,
+            &mut size,
+        )
+    };
+    status == 0 && size > 0 && data[0] % 2 == 1
+}
+
+/// `true` si un autre exe était enregistré, et que celui-ci a pris sa place.
+fn follow(key: &str, exe: &Path) -> Result<bool> {
+    let command = watch_command(exe);
+    let other = read_string(key, RUN_VALUE).is_some_and(|registered| !same_command(&registered, &command));
+    if other {
+        write_string(key, RUN_VALUE, &command)?;
+    }
+    Ok(other)
+}
+
+/// Ouvert depuis une archive sans l'extraire, l'exe est dans un dossier temporaire :
+/// il n'y sera plus au prochain démarrage. Dans le doute, `true`.
+fn is_temporary(exe: &Path, temp: &Path) -> bool {
+    match (exe.canonicalize(), temp.canonicalize()) {
+        (Ok(exe), Ok(temp)) => exe.starts_with(temp),
+        _ => true,
+    }
+}
+
 /// Lance le petit programme de surveillance à chaque ouverture de session
 /// (clé « Run » de l'utilisateur, aucun droit administrateur nécessaire).
 pub fn set_autostart(enabled: bool) -> Result<()> {
     if enabled {
-        let exe = std::env::current_exe()?;
-        write_string(RUN_KEY, RUN_VALUE, &format!("\"{}\" --watch", exe.display()))
+        write_string(RUN_KEY, RUN_VALUE, &watch_command(&std::env::current_exe()?))
     } else {
         delete_value(RUN_KEY, RUN_VALUE)
     }

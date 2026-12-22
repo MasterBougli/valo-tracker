@@ -13,7 +13,9 @@ pub enum Command {
     CheckUpdate,
     /// Mettre à jour la liste de tes comptes.
     RefreshAccounts,
-    /// Retirer un compte de la liste (son PUUID).
+    /// « Retenir mes logins » : faut-il demander celui du compte connecté ?
+    RememberLogins(bool),
+    /// Retirer un compte de la liste (son PUUID) et effacer ce qui en est gardé.
     RemoveAccount(String),
     /// Remettre dans la liste les comptes retirés.
     RestoreAccounts,
@@ -26,8 +28,11 @@ pub struct AccountsView {
     pub list: Arc<Vec<Account>>,
     /// PUUID du compte connecté au Riot Client, s'il y en a un.
     pub connected: Option<String>,
-    /// Comptes retirés de la liste par l'utilisateur.
-    pub removed: usize,
+    /// PUUID et login du compte connecté, seulement si tu as demandé de le retenir.
+    /// La fenêtre le range avec tes notes (voir `logins`).
+    pub login: Option<(String, Login)>,
+    /// PUUID des comptes retirés de la liste : plus rien n'en est gardé.
+    pub removed: Vec<String>,
     pub loading: bool,
     pub error: Option<String>,
     /// Dernière mise à jour réussie ou non (millisecondes depuis 1970).

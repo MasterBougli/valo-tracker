@@ -24,8 +24,8 @@ consommation : **un seul fichier `.exe`, 0 % de CPU au repos**, aucune installat
 - **Progression** : ta courbe de RR, ton objectif de rang (« encore ~4 victoires »), tes
   tendances, tes stats avancées (premiers kills, KAST, clutchs), par arme, ton économie, et tes
   stats par agent, par carte et selon l'heure.
-- **Mes comptes** : tous tes comptes qui ont joué sur ce PC, avec leur rang, leur niveau et
-  leurs sanctions en cours.
+- **Mes comptes** : tous tes comptes qui ont joué sur ce PC, avec leur rang, leur niveau, leurs
+  sanctions en cours et, si tu veux, leur login et une note.
 - **Images du jeu** : portraits des agents, insignes de rang, cartes et armes (désactivable).
 - **En français ou en anglais**, au choix dans les paramètres.
 - **Zone de notification**, **raccourci clavier** et **ouverture automatique** au lancement de
@@ -43,6 +43,10 @@ requête à leur sujet.
 Windows peut afficher « Windows a protégé votre ordinateur » : l'exe n'est pas signé (un
 certificat coûte cher pour un projet gratuit). Clique sur *Informations complémentaires*, puis
 *Exécuter quand même*. Tu peux aussi le compiler toi-même (voir plus bas).
+
+**Nouvelle version** : quitte d'abord l'ancienne (clic droit sur l'icône rouge près de l'horloge,
+*Quitter*), sinon c'est elle qui se réaffiche. Puis lance le nouvel exe. Tes réglages et tes
+données ne sont pas dans l'exe : tu les retrouves.
 
 ## Les onglets
 
@@ -216,9 +220,20 @@ Un résumé de tous tes comptes, sans avoir à te connecter à chacun pour véri
   Survole la cellule pour le détail : date de fin, motif (AFK, communication…), et les sanctions
   terminées. Types reconnus : files bloquées, attente avant de relancer, pénalité de RR,
   restriction de communication, Premier bloqué, ban du jeu, avertissement.
-- **Retirer** : enlève un compte de la liste (celui d'un ami qui a joué chez toi, par exemple) et
-  efface ce que le tracker en gardait. Il ne revient que si tu t'y connectes, ou avec
-  *Réafficher les comptes retirés*.
+- **Login** (à activer) : coche **Retenir mes logins** pour voir, sous chaque pseudo, le login
+  (nom d'utilisateur) avec lequel te connecter. Un clic dessus le copie. Le Riot Client ne donne
+  que celui du **compte connecté** : connecte-toi une fois à chaque compte avec le tracker
+  ouvert, et attends que son login s'affiche avant de passer au suivant. Décocher efface les
+  logins retenus.
+- **Note** : une ligne à toi par compte (« duo avec les potes », un login pas encore lu…). Clique
+  sur *ajouter une note*, ou sur la note pour la modifier. Entrée ou un clic ailleurs
+  l'enregistre, Échap annule. Vide-la pour l'effacer. N'y mets jamais un mot de passe.
+- **Masquer** : remplace les logins et les notes par des points, pour un stream ou un partage
+  d'écran. Un clic sur les points copie quand même le login, mais les notes ne se modifient pas.
+- **Retirer** (absent pour le compte connecté) : enlève un compte de la liste, celui d'un ami qui a
+  joué chez toi par exemple, et efface tout ce que le tracker en gardait : rang, parties, joueurs
+  croisés, login et note. Il ne revient que si tu t'y connectes, ou avec *Réafficher les comptes
+  retirés*.
 
 Le tracker ne change pas de compte à ta place et ne lit ni mot de passe ni session enregistrée.
 
@@ -237,8 +252,8 @@ Le tracker ne change pas de compte à ta place et ne lit ni mot de passe ni sess
   avec Windows (clé « Run » de ton compte, pas besoin d'être administrateur) et ouvre le
   tracker quand le jeu démarre. Il ne fait rien d'autre que regarder la liste des processus
   toutes les 5 secondes, sans réseau. Décocher l'option l'arrête et le retire du démarrage.
-  Si tu déplaces l'exe, décoche puis recoche l'option : le chemin est enregistré dans le
-  registre.
+  Si tu déplaces l'exe ou changes de version, ouvre-le une fois : l'option le suit, au plus tard
+  au prochain démarrage de Windows.
 - **Langue** : français ou anglais. Par défaut, celle de Windows.
 - **Afficher les images du jeu** : portraits des agents, insignes de rang, bandeau de la carte,
   silhouettes des armes et icônes de rôle. Environ 2 Mo téléchargés une seule fois, puis gardés
@@ -316,6 +331,16 @@ et l'équipe anti-triche de Riot ont accès à des données qu'aucun tracker ne 
   les sanctions ne sont demandés que pour le compte connecté. Pour tes autres comptes, il demande
   seulement le pseudo et le rang, comme pour un joueur visible d'une partie, et respecte le badge
   d'acte caché. Tout est gardé dans `%LOCALAPPDATA%\valo-tracker\comptes.json`, sur ton PC.
+- **Logins et notes** : le login n'est demandé au Riot Client que si tu coches *Retenir mes
+  logins*, et seulement pour le compte connecté. Riot conseille de le garder pour toi : logins et
+  notes sont chiffrés par Windows pour ton compte Windows, dans
+  `%LOCALAPPDATA%\valo-tracker\logins.dat`. Copié sur un autre PC ou ouvert depuis un autre compte
+  Windows, ce fichier est normalement illisible. Un programme lancé sur ton compte peut le lire.
+  Rien n'est envoyé, et aucun login n'apparaît dans le journal d'erreurs. Un login copié d'un clic
+  ne reste pas dans l'historique du presse-papiers (`Win + V`), et Windows ne l'envoie pas à tes
+  autres appareils.
+- **Si tu réinstalles Windows**, `logins.dat` devient illisible, même remis depuis une sauvegarde.
+  Note tes logins ailleurs avant.
 - **Images du jeu** : téléchargées depuis `media.valorant-api.com`, des fichiers fixes sans
   rapport avec les joueurs. Toute la liste est prise d'un coup, une seule fois : les requêtes ne
   disent donc ni quelle carte tu joues, ni avec quels agents. Elles sont gardées dans
@@ -330,8 +355,9 @@ et l'équipe anti-triche de Riot ont accès à des données qu'aucun tracker ne 
     joueurs qui ne masquaient pas leur nom, et s'ils étaient avec toi ou contre toi. Rien
     d'autre : ni pseudo, ni stats. Le fichier reste sur ton PC.
 
-  Le bouton *Vider le cache* efface les deux. Il ne touche pas à la liste de tes comptes :
-  utilise le bouton *Retirer* de chaque compte.
+  Le bouton *Vider le cache* efface les deux. Il ne touche ni à la liste de tes comptes, ni à
+  leurs logins et leurs notes. Le bouton *Retirer* d'un compte efface tout ce qui le concerne, sauf
+  son identifiant interne Riot et sa région, pour qu'il ne revienne pas tout seul dans la liste.
 - **Profils « privés » de tracker.gg** : ce réglage n'existe que chez tracker.gg et le jeu ne le
   transmet pas. Le seul choix de confidentialité que l'app peut voir et respecter est
   « Masquer mon nom ».
@@ -345,7 +371,7 @@ Mesurée sur une GTX 1060 :
   cours, et toutes les 2 secondes pendant la sélection d'agent.
 - **RAM** : 70 à 120 Mo selon les mesures, dont l'essentiel vient du pilote OpenGL de NVIDIA
   chargé dans le processus.
-- **Exe** : 11 Mo.
+- **Exe** : 12 Mo.
 - **Ouverture automatique** : le programme de surveillance occupe environ 13 Mo et ne fait aucune
   requête réseau.
 
@@ -364,8 +390,8 @@ L'exe est créé dans `target\release\valo-tracker.exe`.
 cargo test
 ```
 
-Trois tests manuels interrogent le vrai Riot Client (il doit être lancé). Ils n'affichent ni
-pseudos ni jetons :
+D'autres tests, à lancer à la main, interrogent le vrai Riot Client (il doit être ouvert, et
+connecté). Ils n'affichent ni pseudos, ni logins, ni jetons :
 
 ```powershell
 cargo test live_ -- --ignored --nocapture
@@ -378,7 +404,7 @@ cargo test write_ico -- --ignored
 ```
 
 Aperçu de l'interface avec de fausses données (version debug seulement). `VALO_DEMO` choisit
-la vue : `live`, `pregame`, `recap`, `history`, `detail`, `progress` ou `settings`, et
+la vue : `live`, `pregame`, `recap`, `history`, `detail`, `progress`, `accounts` ou `settings`, et
 `VALO_DEMO_LANG="en"` la met en anglais. La démo tourne à côté d'un Valo Tracker déjà lancé,
 avec ses propres réglages : elle ne touche pas aux tiens.
 
@@ -403,6 +429,7 @@ tag échoue tout de suite si elle manque.
 | Dates des actes (rang de l'acte précédent) | Serveur shared (`content-service`) |
 | Tes comptes vus sur ce PC | Noms des dossiers de `%LOCALAPPDATA%\VALORANT\Saved\Config` |
 | Niveau et sanctions du compte connecté | Serveur PD (`account-xp`, `restrictions`) |
+| Login du compte connecté (désactivé par défaut) | API locale du Riot Client (`rso-auth/v1/authorization/userinfo`) |
 | Noms des agents, des cartes et des armes | valorant-api.com (données statiques, rien sur les joueurs) |
 | Images des agents, rangs, cartes, armes et rôles | media.valorant-api.com (une seule fois, désactivable) |
 | Nouvelle version | api.github.com (au démarrage puis toutes les 6 heures, désactivable) |
@@ -443,6 +470,7 @@ src/
     detail.rs        une partie manche par manche
     progress.rs      Progression
     accounts_tab.rs  Mes comptes
+    login_lines.rs   login et note de chaque compte
     insights.rs      objectif de rang, tendances, armes, économie, heure
     chart.rs         courbe de RR, petites courbes, jauges et barres
     pictures.rs      images du jeu (agents, rangs, cartes, armes, rôles)
@@ -453,13 +481,15 @@ src/
   journal.rs       journal d'erreurs local
   encounters.rs    joueurs déjà croisés
   accounts.rs      tes comptes : dossiers du jeu, sanctions, fichier comptes.json
+  logins.rs        logins et notes, fichier chiffré logins.dat
   advanced.rs      manche par manche : premiers kills, KAST, clutchs, armes, économie
   stats.rs         KDA, %HS, ACS, victoires, séries, groupes probables, rangs
   history.rs       tes parties, courbe de RR, session, cache disque
   smurf.rs         indicateur « smurf ? »
   settings.rs      réglages sauvegardés
   content.rs       noms d'agents, de cartes, de rangs et de modes
-  platform.rs      Windows : instance unique, processus, démarrage auto, raccourci, son
+  platform.rs      Windows : instance unique, processus, démarrage auto, raccourci, son,
+                   chiffrement, copie d'un login
   watcher.rs       mode --watch (ouverture avec VALORANT)
   tray.rs          icône de la zone de notification
   icon.rs          icône dessinée par le code

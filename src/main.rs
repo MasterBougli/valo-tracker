@@ -13,6 +13,7 @@ mod history;
 mod icon;
 mod images;
 mod journal;
+mod logins;
 mod platform;
 mod riot;
 mod settings;
@@ -48,6 +49,12 @@ fn main() -> eframe::Result {
         Some(lock)
     };
     journal::init();
+    // Pas en debug : `cargo run` ne doit pas prendre la place de ton exe.
+    if !cfg!(debug_assertions)
+        && let Err(e) = platform::follow_exe()
+    {
+        journal::error(&format!("Ouverture automatique : {e:#}"));
+    }
 
     let shared = Shared::default();
     let icon = egui::IconData {

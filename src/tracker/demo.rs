@@ -288,7 +288,8 @@ pub fn demo_snapshot() -> Snapshot {
         AccountsView {
             list: Arc::new(crate::accounts::visible(&list, Some("demo-moi"))),
             connected: Some("demo-moi".to_string()),
-            removed: 0,
+            login: demo_login("demo-moi").map(|login| ("demo-moi".to_string(), login)),
+            removed: Vec::new(),
             loading: false,
             error: None,
             refreshed_at: Some(now - 120_000),
@@ -325,6 +326,38 @@ pub fn demo_snapshot() -> Snapshot {
         detail: None,
         images_version: 0,
     }
+}
+
+/// Les logins et les notes de démo : (compte, login, note). Le dernier compte n'a
+/// ni l'un ni l'autre, comme un compte jamais connecté avec le tracker ouvert.
+#[cfg(debug_assertions)]
+fn demo_login_list() -> [(&'static str, &'static str, &'static str); 5] {
+    [
+        ("demo-moi", "moiprincipal", t!("Compte principal", "Main account")),
+        ("demo-2", "moideux75", t!("Duo avec les potes", "Duo with friends")),
+        ("demo-3", "tiltencore3", ""),
+        ("demo-4", "echauffement1", t!("Pour s'échauffer avant les parties classées", "To warm up before ranked matches")),
+        ("demo-5", "", t!("login : vieuxcompte21", "login: vieuxcompte21")),
+    ]
+}
+
+#[cfg(debug_assertions)]
+fn demo_login(puuid: &str) -> Option<Login> {
+    demo_login_list().iter().find(|(id, ..)| *id == puuid).and_then(|(_, login, _)| Login::new(login))
+}
+
+/// Rangés en mémoire seulement : la démo ne lit ni n'écrit ton vrai fichier.
+#[cfg(debug_assertions)]
+pub fn demo_logins() -> crate::logins::Logins {
+    let mut logins = crate::logins::Logins::default();
+    logins.set_remember(true);
+    for (id, _, note) in demo_login_list() {
+        if let Some(login) = demo_login(id) {
+            logins.set_login(id, &login);
+        }
+        logins.set_note(id, note);
+    }
+    logins
 }
 
 /// La démo pendant la sélection d'agent : ton équipe seulement, agents en cours de choix.

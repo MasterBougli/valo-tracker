@@ -1,5 +1,6 @@
 //! Riot Client local : lockfile, API sur 127.0.0.1 et log de VALORANT.
 
+use crate::logins::Login;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -67,6 +68,34 @@ pub struct Entitlements {
     pub subject: String,
 }
 
+/// `GET rso-auth/v1/authorization/userinfo` : du JSON rangé dans une chaîne.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UserInfoResponse {
+    user_info: String,
+}
+
+/// Ce que le Riot Client dit du compte connecté. Seuls son identifiant et son
+/// login sont lus, le reste (pays, date du mot de passe…) est ignoré. Pas de
+/// `Debug` : un login ne doit jamais finir dans un message ou un journal.
+#[derive(Deserialize)]
+struct UserInfo {
+    sub: String,
+    #[serde(default)]
+    preferred_username: Option<String>,
+}
+
+impl UserInfoResponse {
+    /// Le login, seulement si la réponse parle bien du compte `puuid` : si tu
+    /// viens de changer de compte, il irait sinon sur le mauvais.
+    fn login_of(&self, puuid: &str) -> Option<Login> {
+        let info: UserInfo = serde_json::from_str(&self.user_info).ok()?;
+        info.preferred_username
+            .filter(|_| info.sub == puuid)
+            .and_then(|login| Login::new(&login))
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ExternalSession {
@@ -122,6 +151,14 @@ impl LocalApi {
 
     pub async fn entitlements(&self) -> Result<Entitlements> {
         self.get("/entitlements/v1/token").await
+    }
+
+    /// Le login (nom d'utilisateur) du compte connecté ; `None` si la réponse parle
+    /// d'un autre compte que `puuid` ou n'en donne pas. Jamais le mot de passe : le
+    /// Riot Client ne le donne pas.
+    pub async fn login_of(&self, puuid: &str) -> Result<Option<Login>> {
+        let resp: UserInfoResponse = self.get("/rso-auth/v1/authorization/userinfo").await?;
+        Ok(resp.login_of(puuid))
     }
 
     /// Arguments de lancement de VALORANT, ou `None` si le jeu n'est pas lancé.

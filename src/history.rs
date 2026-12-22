@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -391,8 +392,12 @@ struct CacheFile {
     matches: Vec<OwnMatch>,
 }
 
-/// `%LOCALAPPDATA%\valo-tracker`
+/// `%LOCALAPPDATA%\valo-tracker`. Les tests ont leur propre dossier : même ceux qui
+/// parlent au vrai Riot Client ne doivent jamais toucher à tes fichiers.
 pub fn cache_dir() -> Option<PathBuf> {
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join("valo-tracker-test"));
+    }
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("valo-tracker"))
 }
 
@@ -406,13 +411,24 @@ fn cache_path(puuid: &str) -> Option<PathBuf> {
     account_file("historique", puuid)
 }
 
-/// Écriture dans un fichier temporaire puis renommage : pas de fichier à moitié écrit.
 pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    write_file(path, &serde_json::to_vec(value)?)
+}
+
+/// Écriture dans un fichier temporaire puis renommage : pas de fichier à moitié écrit.
+pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(value)?)?;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let mut file = std::fs::File::create(&tmp)?;
+    file.write_all(bytes)?;
+    // Sur le disque avant de remplacer l'ancien : une coupure de courant ne doit
+    // pas laisser un fichier vide à la place.
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(&tmp, path)?;
     Ok(())
 }

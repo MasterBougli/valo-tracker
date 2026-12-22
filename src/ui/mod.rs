@@ -5,6 +5,7 @@ use crate::advanced::AdvancedLine;
 use crate::content::{Content, queue_name, tier_group, tier_name};
 use crate::encounters::Met;
 use crate::history::{self, OwnMatch, Outcome, RrChange, RrPoint, Session};
+use crate::logins::Logins;
 use crate::platform;
 use crate::settings::{HISTORY_CHOICES, LIVE_MATCH_CHOICES, QueueFilter, Settings, ToggleKey};
 use crate::smurf;
@@ -30,6 +31,7 @@ mod chart;
 mod detail;
 mod insights;
 mod live;
+mod login_lines;
 mod my_matches;
 mod pictures;
 mod progress;
@@ -40,6 +42,7 @@ mod widgets;
 use badges::*;
 use chart::*;
 use insights::*;
+use login_lines::{Confirm, Copied, NoteEdit};
 use my_matches::*;
 use pictures::*;
 use recap::*;
@@ -102,6 +105,11 @@ pub struct TrackerApp {
     detail_open: Option<String>,
     /// Démo : position de défilement imposée (`$env:VALO_DEMO_SCROLL`), pour les captures.
     demo_scroll: Option<f32>,
+    /// Le login et la note de tes comptes.
+    logins: Logins,
+    note_edit: Option<NoteEdit>,
+    copied: Option<Copied>,
+    confirm: Option<Confirm>,
 }
 
 impl TrackerApp {
@@ -137,17 +145,43 @@ impl TrackerApp {
         #[cfg(not(debug_assertions))]
         let tab = Tab::Live;
 
+        #[cfg(debug_assertions)]
+        let logins = if crate::demo_mode() { crate::tracker::demo_logins() } else { Logins::load() };
+        #[cfg(not(debug_assertions))]
+        let logins = Logins::load();
+        Self {
+            tab,
+            autostart: platform::autostart_enabled(),
+            tray: Tray::new(&ctx).ok(),
+            show_requested,
+            // Démo : la fenêtre de détail de la dernière partie.
+            detail_open: (cfg!(debug_assertions) && std::env::var("VALO_DEMO").as_deref() == Ok("detail"))
+                .then(|| "demo-0".to_string()),
+            demo_scroll: std::env::var("VALO_DEMO_SCROLL")
+                .ok()
+                .filter(|_| cfg!(debug_assertions))
+                .and_then(|v| v.parse().ok()),
+            ..Self::with_state(shared, commands, settings, logins)
+        }
+    }
+
+    /// Une fenêtre toute neuve, sans rien demander à Windows (les tests en partent aussi).
+    fn with_state(shared: Shared, commands: UnboundedSender<Command>, settings: Settings, logins: Logins) -> Self {
+        if logins.remember() {
+            // Le fil de fond ne demande aucun login tant qu'on ne le lui dit pas.
+            let _ = commands.send(Command::RememberLogins(true));
+        }
         Self {
             shared,
             commands,
             settings,
-            tab,
+            tab: Tab::Live,
             filter: QueueFilter::Competitive,
             recap_hidden: None,
-            autostart: platform::autostart_enabled(),
+            autostart: false,
             autostart_error: None,
-            tray: Tray::new(&ctx).ok(),
-            show_requested,
+            tray: None,
+            show_requested: Arc::new(AtomicBool::new(false)),
             hidden: false,
             quitting: false,
             applied_on_top: None,
@@ -157,13 +191,12 @@ impl TrackerApp {
             toggle_requested: Arc::new(AtomicBool::new(false)),
             alerted_pregame: None,
             update_dismissed: None,
-            // Démo : la fenêtre de détail de la dernière partie.
-            detail_open: (cfg!(debug_assertions) && std::env::var("VALO_DEMO").as_deref() == Ok("detail"))
-                .then(|| "demo-0".to_string()),
-            demo_scroll: std::env::var("VALO_DEMO_SCROLL")
-                .ok()
-                .filter(|_| cfg!(debug_assertions))
-                .and_then(|v| v.parse().ok()),
+            detail_open: None,
+            demo_scroll: None,
+            logins,
+            note_edit: None,
+            copied: None,
+            confirm: None,
         }
     }
 
@@ -240,6 +273,8 @@ impl TrackerApp {
     }
 
     fn hide_window(&mut self, ctx: &egui::Context) {
+        // Cachée, la fenêtre peut être quittée sans être réaffichée.
+        self.keep_notes(ctx);
         self.hidden = true;
         ctx.send_viewport_cmd(ViewportCommand::Visible(false));
     }
@@ -256,6 +291,7 @@ impl eframe::App for TrackerApp {
             self.toggle_window(ctx);
         }
         self.alert_on_agent_select(ctx);
+        self.keep_logins(ctx);
         if let Some(tray) = self.tray.as_mut() {
             tray.sync_language();
         }
@@ -266,9 +302,13 @@ impl eframe::App for TrackerApp {
                 TrayAction::Quit if self.hidden => {
                     // Fenêtre cachée : on ne compte pas sur eframe pour fermer une
                     // fenêtre invisible. On enregistre, on retire l'icône et on quitte.
+                    self.keep_notes(ctx);
                     if let Some(storage) = frame.storage_mut() {
                         eframe::App::save(self, storage);
+                        // Écrit sur un autre fil : quitter tout de suite pourrait
+                        // laisser le fichier des réglages à moitié écrit.
                         storage.flush();
+                        std::thread::sleep(Duration::from_millis(200));
                     }
                     self.tray = None;
                     std::process::exit(0);
@@ -280,6 +320,9 @@ impl eframe::App for TrackerApp {
             }
         }
         let closing = ctx.input(|i| i.viewport().close_requested());
+        if closing {
+            self.keep_notes(ctx);
+        }
         if closing && self.settings.close_to_tray && self.tray.is_some() && !self.quitting {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.hide_window(ctx);
@@ -296,12 +339,23 @@ impl eframe::App for TrackerApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.window(ui);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, SETTINGS_KEY, &self.settings);
+    }
+}
+
+impl TrackerApp {
+    fn window(&mut self, ui: &mut Ui) {
         let snap = self
             .shared
             .lock()
             .map(|s| s.clone())
             .unwrap_or_default();
         let before = self.settings.clone();
+        let remembered = self.logins.remember();
         pictures::sync(self.settings.show_images, snap.images_version);
 
         egui::Panel::top("tabs").show(ui, |ui| {
@@ -315,6 +369,9 @@ impl eframe::App for TrackerApp {
                 ui.selectable_value(&mut self.tab, Tab::Accounts, t!("Mes comptes", "My accounts"));
                 ui.selectable_value(&mut self.tab, Tab::Settings, t!("Paramètres", "Settings"));
             });
+            if self.tab != Tab::Accounts {
+                self.finish_note(ui.ctx(), true);
+            }
             if let Some(err) = &snap.error {
                 ui.colored_label(ERROR, err);
             }
@@ -357,16 +414,11 @@ impl eframe::App for TrackerApp {
             // Le fil de fond est peut-être arrêté (mode démo) : rien à faire alors.
             let _ = self.commands.send(Command::Settings(self.settings.clone()));
         }
+        if self.logins.remember() != remembered {
+            let _ = self.commands.send(Command::RememberLogins(!remembered));
+        }
     }
 
-    fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        eframe::set_value(storage, SETTINGS_KEY, &self.settings);
-    }
-}
-
-// ---------- Partie en cours ----------
-
-impl TrackerApp {
     fn footer(&self) -> String {
         match self.tab {
             Tab::Live => tf!(
@@ -385,13 +437,16 @@ impl TrackerApp {
             )
             .to_string(),
             Tab::Accounts => t!(
-                "Tes comptes vus sur ce PC. Tout reste sur ce PC : aucun mot de passe ni session \
-                 n'est lu, rien n'est envoyé ailleurs.",
-                "Your accounts seen on this PC. Everything stays on this PC: no password or session \
-                 is read, nothing is sent anywhere else."
+                "Tes comptes vus sur ce PC. Tout reste sur ce PC, logins et notes chiffrés : aucun mot \
+                 de passe ni session n'est lu, rien n'est envoyé ailleurs.",
+                "Your accounts seen on this PC. Everything stays on this PC, logins and notes encrypted: \
+                 no password or session is read, nothing is sent anywhere else."
             )
             .to_string(),
             Tab::Settings => format!("Valo Tracker {}", env!("CARGO_PKG_VERSION")),
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

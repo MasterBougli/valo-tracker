@@ -2,6 +2,50 @@
 
 Chaque section devient le texte de la release GitHub du même numéro.
 
+## [0.6.0] - 2026-12-22
+
+- **Mes comptes : logins et notes**, pour savoir avec quel login te connecter à
+  chaque compte.
+  - « Retenir mes logins » (décoché au départ) : le login du compte connecté
+    s'affiche sous son pseudo, et un clic le copie. Connecte-toi une fois à
+    chaque compte avec le tracker ouvert, et attends que son login s'affiche.
+    Jamais le mot de passe.
+  - Une note par compte, à écrire toi-même.
+  - « Masquer » les remplace par des points, pour un stream ou un partage d'écran.
+  - Logins et notes restent sur ce PC, chiffrés par Windows.
+- **Corrigé** :
+  - Les liens « télécharger » et « code source » n'ouvraient rien.
+  - « Retirer » laissait sur le disque les parties et les joueurs croisés du
+    compte. Il efface maintenant tout, après une question.
+  - Après une mise à jour, « Ouvrir automatiquement quand VALORANT démarre »
+    relançait l'ancienne version. L'option suit maintenant celle que tu
+    ouvres (pour cette mise à jour, à partir du prochain démarrage de Windows).
+
+**Pour mettre à jour** : quitte l'ancienne version (clic droit sur l'icône rouge
+près de l'horloge, *Quitter*), puis lance celle-ci.
+
+<details><summary>English</summary>
+
+- **My accounts: logins and notes**, to know which login to use for each account.
+  - "Remember my logins" (off at first): the login of the signed-in account shows
+    under its name, and a click copies it. Sign in to each account once with the
+    tracker open, and wait for its login to show up. Never the password.
+  - One note per account, written by you.
+  - "Hide" replaces them with dots, for a stream or a shared screen.
+  - Logins and notes stay on this PC, encrypted by Windows.
+- **Fixed**:
+  - The "download" and "source code" links did not open anything.
+  - "Remove" left the account's matches and players met on the disk. It now
+    erases everything, after asking.
+  - After an update, "Open automatically when VALORANT starts" kept opening the
+    old version. The option now follows the one you open (for this update, from
+    the next time Windows starts).
+
+**To update**: quit the old version (right click on the red icon near the clock,
+*Quit*), then run this one.
+
+</details>
+
 ## [0.5.0] - 2026-12-16
 
 - **Mes comptes** (nouvel onglet) : tous tes comptes qui ont joué sur ce PC, avec

@@ -24,8 +24,8 @@ the resource cost: **a single `.exe` file, 0% CPU when idle**, no installation.
 - **Progress**: your RR curve, your rank goal ("~4 more wins"), your trends, your advanced stats
   (first kills, KAST, clutches), per weapon, your economy, and your stats per agent, per map and
   by time of day.
-- **My accounts**: all your accounts that played on this PC, with their rank, level and
-  current penalties.
+- **My accounts**: all your accounts that played on this PC, with their rank, level, current
+  penalties and, if you want, their login and a note.
 - **Game images**: agent portraits, rank badges, maps and weapons (can be turned off).
 - **In English or French**, your choice in the settings.
 - **Notification area**, **keyboard shortcut** and **auto-open** when VALORANT starts.
@@ -41,6 +41,10 @@ Players who turned on **"Hide my name"** stay masked: the app makes no request a
 Windows may show "Windows protected your PC": the exe is not signed (a certificate is expensive
 for a free project). Click *More info*, then *Run anyway*. You can also build it yourself (see
 below).
+
+**New version**: quit the old one first (right click on the red icon near the clock, *Quit*),
+otherwise it is the one that shows up again. Then run the new exe. Your settings and data are not
+in the exe: they are kept.
 
 ## The tabs
 
@@ -209,9 +213,19 @@ A summary of all your accounts, without signing in to each one to check.
   left"). Hover the cell for details: end date, reason (AFK, communication…), and penalties that
   have ended. Known types: queues blocked, queue delay, RR penalty, communication restriction,
   Premier blocked, game ban, warning.
-- **Remove**: takes an account off the list (a friend's who played at your place, for example)
-  and erases what the tracker kept about it. It only comes back if you sign in to it, or with
-  *Show removed accounts again*.
+- **Login** (off by default): tick **Remember my logins** to see, under each name, the login
+  (username) to sign in with. Click it to copy it. The Riot Client only gives the one of the
+  **signed-in account**: sign in to each account once with the tracker open, and wait for its
+  login to show up before moving on to the next one. Unticking erases the remembered logins.
+- **Note**: one line of your own per account ("duo with friends", a login not read yet…). Click
+  *add a note*, or the note itself to edit it. Enter or a click elsewhere saves it, Escape
+  cancels. Empty it to erase it. Never write a password there.
+- **Hide**: replaces logins and notes with dots, for a stream or a shared screen. Clicking the
+  dots still copies the login, but notes cannot be edited.
+- **Remove** (not shown for the signed-in account): takes an account off the list, a friend's who
+  played at your place for example, and erases everything the tracker kept about it: rank,
+  matches, players met, login and note. It only comes back if you sign in to it, or with *Show
+  removed accounts again*.
 
 The tracker doesn't switch accounts for you and reads no password or saved session.
 
@@ -230,7 +244,8 @@ The tracker doesn't switch accounts for you and reads no password or saved sessi
   Windows (the "Run" key of your account, no need to be an administrator) and opens the tracker
   when the game starts. It does nothing else than look at the process list every 5 seconds,
   without any network. Unchecking the option stops it and removes it from startup. If you move
-  the exe, uncheck then check the option again: the path is saved in the registry.
+  the exe or change version, open it once: the option follows it, at the latest the next time
+  Windows starts.
 - **Language**: French or English. Windows' language by default.
 - **Show game images**: agent portraits, rank badges, the map banner, weapon silhouettes and
   role icons. About 2 MB downloaded once, then kept on your PC. Untick it for a text-only
@@ -308,6 +323,15 @@ can see.
   penalties are only requested for the signed-in account. For your other accounts it only asks
   for the name and rank, as for a visible player in a match, and respects a hidden act badge.
   Everything is kept in `%LOCALAPPDATA%\valo-tracker\comptes.json`, on your PC.
+- **Logins and notes**: the Riot Client is only asked for the login if you tick *Remember my
+  logins*, and only for the signed-in account. Riot advises keeping it to yourself: logins and
+  notes are encrypted by Windows for your Windows account, in
+  `%LOCALAPPDATA%\valo-tracker\logins.dat`. Copied to another PC or opened from another Windows
+  account, this file is normally unreadable. A program running on your account can read it.
+  Nothing is sent, and no login appears in the error log. A login copied with a click does not stay in the
+  clipboard history (`Win + V`), and Windows does not send it to your other devices.
+- **If you reinstall Windows**, `logins.dat` becomes unreadable, even restored from a backup.
+  Write your logins down somewhere else first.
 - **Game images**: downloaded from `media.valorant-api.com`, fixed files unrelated to players.
   The whole list is fetched at once, a single time, so the requests say neither which map you
   play nor with which agents. They are kept in `%LOCALAPPDATA%\valo-tracker\images`.
@@ -321,8 +345,9 @@ can see.
     players who weren't hiding their name, and whether they were with you or against you.
     Nothing else: no name, no stats. The file stays on your PC.
 
-  The *Clear cache* button erases both. It leaves your accounts list alone: use each account's
-  *Remove* button.
+  The *Clear cache* button erases both. It leaves your accounts list, logins and notes alone:
+  an account's *Remove* button erases everything about that account except its internal Riot ID
+  and region, so that it does not come back to the list by itself.
 - **"Private" tracker.gg profiles**: this setting only exists on tracker.gg and the game doesn't
   pass it on. The only privacy choice the app can see and respect is "Hide my name".
 
@@ -335,7 +360,7 @@ Measured on a GTX 1060:
   every 2 seconds during agent select.
 - **RAM**: 70 to 120 MB depending on the measurements, most of it coming from NVIDIA's OpenGL
   driver loaded in the process.
-- **Exe**: 11 MB.
+- **Exe**: 12 MB.
 - **Auto-open**: the watcher program takes about 13 MB and makes no network request.
 
 ## Building
@@ -353,8 +378,8 @@ The exe is created in `target\release\valo-tracker.exe`.
 cargo test
 ```
 
-Three manual tests query the real Riot Client (it must be running). They print no names and no
-tokens:
+Other tests, to run by hand, query the real Riot Client (it must be open and signed in). They
+print no names, no logins and no tokens:
 
 ```powershell
 cargo test live_ -- --ignored --nocapture
@@ -367,9 +392,9 @@ cargo test write_ico -- --ignored
 ```
 
 Preview of the interface with fake data (debug build only). `VALO_DEMO` picks the view: `live`,
-`pregame`, `recap`, `history`, `detail`, `progress` or `settings`, and `VALO_DEMO_LANG="en"`
-switches it to English. The demo runs next to an already running Valo Tracker, with its own
-settings: it doesn't touch yours.
+`pregame`, `recap`, `history`, `detail`, `progress`, `accounts` or `settings`, and
+`VALO_DEMO_LANG="en"` switches it to English. The demo runs next to an already running Valo
+Tracker, with its own settings: it doesn't touch yours.
 
 ```powershell
 $env:VALO_DEMO="progress"; cargo run
@@ -392,6 +417,7 @@ the tag fails right away if it is missing.
 | Act dates (previous act rank) | Shared server (`content-service`) |
 | Your accounts seen on this PC | Folder names in `%LOCALAPPDATA%\VALORANT\Saved\Config` |
 | Level and penalties of the signed-in account | PD server (`account-xp`, `restrictions`) |
+| Login of the signed-in account (off by default) | Riot Client local API (`rso-auth/v1/authorization/userinfo`) |
 | Agent, map and weapon names | valorant-api.com (static data, nothing about players) |
 | Images of agents, ranks, maps, weapons and roles | media.valorant-api.com (once, can be turned off) |
 | New version | api.github.com (at startup then every 6 hours, can be turned off) |
@@ -432,6 +458,7 @@ src/
     detail.rs        one match round by round
     progress.rs      Progress
     accounts_tab.rs  My accounts
+    login_lines.rs   login and note of each account
     insights.rs      rank goal, trends, weapons, economy, time of day
     chart.rs         RR curve, small curves, gauges and bars
     pictures.rs      game images (agents, ranks, maps, weapons, roles)
@@ -442,13 +469,15 @@ src/
   journal.rs       local error log
   encounters.rs    players you've met before
   accounts.rs      your accounts: game folders, penalties, comptes.json file
+  logins.rs        logins and notes, encrypted logins.dat file
   advanced.rs      round by round: first kills, KAST, clutches, weapons, economy
   stats.rs         KDA, HS%, ACS, wins, streaks, likely parties, ranks
   history.rs       your matches, RR curve, session, disk cache
   smurf.rs         "smurf?" indicator
   settings.rs      saved settings
   content.rs       names of agents, maps, ranks and modes
-  platform.rs      Windows: single instance, processes, auto-start, shortcut, sound
+  platform.rs      Windows: single instance, processes, auto-start, shortcut, sound,
+                   encryption, copying a login
   watcher.rs       --watch mode (open with VALORANT)
   tray.rs          notification area icon
   icon.rs          icon drawn by code

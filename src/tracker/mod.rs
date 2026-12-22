@@ -14,6 +14,7 @@ use crate::advanced::{self, Breakdown};
 use crate::content::{self, Content};
 use crate::encounters::{self, Met, Seat, SeenLog};
 use crate::history::{self, OwnMatch, RrChange};
+use crate::logins::Login;
 use crate::riot::local::{self, Deployment, LocalApi, Lockfile};
 use crate::riot::models::MatchDetails;
 use crate::riot::remote::RemoteApi;
@@ -37,7 +38,7 @@ mod snapshot;
 mod update;
 
 #[cfg(debug_assertions)]
-pub use demo::{demo_agent_select, demo_detail, demo_snapshot};
+pub use demo::{demo_agent_select, demo_detail, demo_logins, demo_snapshot};
 use live::*;
 pub use snapshot::*;
 
@@ -108,6 +109,10 @@ pub struct Tracker {
     /// Compte connecté lors de la dernière mise à jour.
     accounts_refreshed_for: Option<String>,
     want_accounts_refresh: bool,
+    /// « Retenir mes logins » est cochée : c'est la fenêtre qui le dit.
+    remember_logins: bool,
+    /// PUUID et login du compte connecté (en mémoire seulement).
+    login: Option<(String, Login)>,
 }
 
 impl Tracker {
@@ -154,12 +159,17 @@ impl Tracker {
             accounts_refreshed_at: None,
             accounts_refreshed_for: None,
             want_accounts_refresh: false,
+            remember_logins: false,
+            login: None,
         })
     }
 
     pub async fn run(mut self) {
         self.load_accounts();
         loop {
+            while let Ok(cmd) = self.commands.try_recv() {
+                self.handle(cmd);
+            }
             self.maybe_check_update().await;
             self.ensure_images();
             if let Err(e) = self.cycle().await {
@@ -180,9 +190,6 @@ impl Tracker {
                     Some(cmd) => self.handle(cmd),
                     None => return, // fenêtre fermée
                 },
-            }
-            while let Ok(cmd) = self.commands.try_recv() {
-                self.handle(cmd);
             }
         }
     }
@@ -206,6 +213,12 @@ impl Tracker {
             Command::RefreshHistory => self.want_own_refresh = true,
             Command::CheckUpdate => self.want_update_check = true,
             Command::RefreshAccounts => self.want_accounts_refresh = true,
+            Command::RememberLogins(remember) => {
+                self.remember_logins = remember;
+                if !remember {
+                    self.forget_login();
+                }
+            }
             Command::RemoveAccount(puuid) => self.remove_account(&puuid),
             Command::RestoreAccounts => self.restore_accounts(),
             Command::MatchDetail(id) => {
@@ -239,16 +252,21 @@ impl Tracker {
     async fn cycle(&mut self) -> Result<()> {
         let Some(lock) = Lockfile::read()? else {
             self.env = None;
+            self.forget_login();
             self.disconnect_account();
             self.idle(t!("Riot Client non lancé.", "Riot Client is not running."));
             return Ok(());
         };
         let local = LocalApi::new(&lock)?;
         let Ok(ent) = local.entitlements().await else {
+            self.forget_login();
             self.disconnect_account();
             self.idle(t!("Connecte-toi au Riot Client.", "Sign in to the Riot Client."));
             return Ok(());
         };
+        // En premier : ni la région ni le jeu ne sont nécessaires, et tu passes
+        // peut-être vite d'un compte à l'autre pour lire tous leurs logins.
+        self.read_login(&local, &ent.subject).await;
         let launch_args = local.valorant_launch_args().await?;
         let running = launch_args.is_some();
         if running != self.env_with_valorant {

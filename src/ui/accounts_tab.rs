@@ -1,5 +1,5 @@
 //! Onglet « Mes comptes » : tes comptes vus sur ce PC, avec leur rang, leur
-//! niveau et leurs sanctions.
+//! niveau et leurs sanctions. Le login et la note : voir `login_lines`.
 
 use super::*;
 use crate::accounts::{Account, Penalty, reason_label};
@@ -37,11 +37,11 @@ impl TrackerApp {
                 (Some(_), None) => String::new(),
             };
             ui.label(RichText::new(status).weak());
-            if view.removed > 0 {
+            if !view.removed.is_empty() {
                 let restore = tf!(
                     "Réafficher les comptes retirés ({})",
                     "Show removed accounts again ({})",
-                    view.removed
+                    view.removed.len()
                 );
                 if ui.small_button(restore).clicked() {
                     let _ = self.commands.send(Command::RestoreAccounts);
@@ -51,7 +51,9 @@ impl TrackerApp {
         if let Some(err) = &view.error {
             ui.colored_label(ERROR, tf!("Mise à jour incomplète : {err}", "Update incomplete: {err}"));
         }
-        ui.add_space(6.0);
+        // Même sans aucun compte : l'option doit pouvoir être décochée.
+        self.login_bar(ui);
+        self.confirm_window(ui.ctx());
 
         if view.list.is_empty() {
             ui.add_space(30.0);
@@ -70,8 +72,9 @@ impl TrackerApp {
             });
             return;
         }
+        ui.add_space(6.0);
 
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        egui::ScrollArea::both().auto_shrink([false, true]).show(ui, |ui| {
             egui::Grid::new("accounts")
                 .num_columns(8)
                 .spacing([14.0, 7.0])
@@ -129,37 +132,56 @@ impl TrackerApp {
                     }
                 });
             ui.add_space(8.0);
-            ui.label(
-                RichText::new(t!(
+            let how = if self.logins.remember() {
+                t!(
+                    "Pour lire le niveau, les sanctions et le login d'un compte, connecte-toi à ce \
+                     compte dans le Riot Client avec le tracker ouvert, et attends qu'ils s'affichent.",
+                    "To read an account's level, penalties and login, sign in to that account in the \
+                     Riot Client with the tracker open, and wait for them to show up."
+                )
+            } else {
+                t!(
                     "Pour lire le niveau et les sanctions d'un compte, connecte-toi à ce compte \
                      dans le Riot Client avec le tracker ouvert.",
                     "To read an account's level and penalties, sign in to that account in the \
                      Riot Client with the tracker open."
-                ))
-                .small()
-                .weak(),
-            );
+                )
+            };
+            ui.label(RichText::new(how).small().weak());
+            if !self.logins.is_empty() && !self.logins.hidden() {
+                let click = t!(
+                    "Clique sur un login pour le copier, sur une note pour la modifier.",
+                    "Click a login to copy it, a note to edit it."
+                );
+                ui.label(RichText::new(click).small().weak());
+            }
         });
     }
 
-    fn account_row(&self, ui: &mut Ui, a: &Account, connected: bool, now: u64) {
+    fn account_row(&mut self, ui: &mut Ui, a: &Account, connected: bool, now: u64) {
         let dash = |ui: &mut Ui| ui.label(RichText::new("—").weak());
         let never_read = t!(
             "Pas encore lu : connecte-toi à ce compte avec le tracker ouvert.",
             "Not read yet: sign in to this account with the tracker open."
         );
 
-        ui.horizontal(|ui| {
-            let name = match &a.name {
-                Some(name) if connected => RichText::new(name).strong().color(ACCENT),
-                Some(name) => RichText::new(name).strong(),
-                None => RichText::new(t!("pseudo pas encore lu", "name not read yet")).weak().italics(),
-            };
-            ui.label(name)
-                .on_hover_text(tf!("Région : {}", "Region: {}", a.shard.to_uppercase()));
-            if connected {
-                ui.label(RichText::new(t!("connecté", "signed in")).small().color(WIN));
-            }
+        ui.vertical(|ui| {
+            // Lignes serrées : huit comptes avec login et note tiennent dans la fenêtre.
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.spacing_mut().interact_size.y = 15.0;
+            ui.horizontal(|ui| {
+                let name = match &a.name {
+                    Some(name) if connected => RichText::new(name).strong().color(ACCENT),
+                    Some(name) => RichText::new(name).strong(),
+                    None => RichText::new(t!("pseudo pas encore lu", "name not read yet")).weak().italics(),
+                };
+                ui.label(name)
+                    .on_hover_text(tf!("Région : {}", "Region: {}", a.shard.to_uppercase()));
+                if connected {
+                    ui.label(RichText::new(t!("connecté", "signed in")).small().color(WIN));
+                }
+            });
+            self.login_lines(ui, a, connected);
         });
 
         match a.level {
@@ -210,14 +232,22 @@ impl TrackerApp {
         if connected {
             ui.label("");
         } else {
-            let remove = ui.small_button(t!("Retirer", "Remove")).on_hover_text(t!(
-                "Retire ce compte de la liste et efface ce que le tracker en a gardé. \
-                 Il reviendra si tu t'y connectes.",
-                "Removes this account from the list and erases what the tracker kept about it. \
-                 It comes back if you sign in to it."
-            ));
+            // Fichier inutilisable : le login et la note y resteraient.
+            let usable = self.logins.blocked().is_none();
+            let remove = ui
+                .add_enabled(usable, egui::Button::new(t!("Retirer", "Remove")).small())
+                .on_hover_text(t!(
+                    "Retire ce compte de la liste et efface ce que le tracker en a gardé. \
+                     Il reviendra si tu t'y connectes.",
+                    "Removes this account from the list and erases what the tracker kept about it. \
+                     It comes back if you sign in to it."
+                ))
+                .on_disabled_hover_text(t!(
+                    "Impossible pour l'instant : le fichier de tes logins et de tes notes ne peut pas être modifié.",
+                    "Not possible right now: the file with your logins and notes cannot be changed."
+                ));
             if remove.clicked() {
-                let _ = self.commands.send(Command::RemoveAccount(a.puuid.clone()));
+                self.ask_remove(a);
             }
         }
     }

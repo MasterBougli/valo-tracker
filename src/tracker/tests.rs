@@ -71,6 +71,74 @@ fn previous_match_prefers_the_most_recent_source() {
     assert_eq!(tracker.met("p", "now", &party, None), None);
 }
 
+#[test]
+fn removing_an_account_erases_its_files() {
+    let files = |id: &str| ["historique", "croises"].map(|kind| history::account_file(kind, id).unwrap());
+    let ids = ["test-retire", "test-dernier-connecte", "test-reste"];
+    for path in ids.iter().flat_map(|id| files(id)) {
+        history::write_file(&path, b"{}").unwrap();
+    }
+    let (mut tracker, shared) = tracker();
+    for id in ids {
+        crate::accounts::connect(&mut tracker.accounts, id, "eu");
+    }
+    // Son login vient d'être lu, mais sa région n'est pas encore connue.
+    tracker.handle(Command::RememberLogins(true));
+    assert!(tracker.login_wanted("test-retire"));
+    tracker.login = Login::new("login").map(|login| ("test-retire".to_string(), login));
+    assert!(!tracker.login_wanted("test-retire") && tracker.login_wanted("test-reste"));
+    // Déconnecté depuis peu : ses parties sont encore affichées.
+    tracker.ensure_account("test-dernier-connecte");
+    tracker.own.insert("partie".to_string(), demo_snapshot().own.matches[0].clone());
+    tracker.publish_own(None, false);
+    let mut recap = demo_snapshot().recap.unwrap();
+    recap.record.match_id = "partie".to_string();
+    shared.lock().unwrap().recap = Some(recap);
+
+    tracker.handle(Command::RemoveAccount("test-retire".to_string()));
+    {
+        let s = shared.lock().unwrap();
+        assert!(s.own.matches.len() == 1 && s.recap.is_some(), "l'autre compte n'est pas touché");
+    }
+    {
+        let view = &shared.lock().unwrap().accounts;
+        assert!(view.login.is_none() && view.removed == ["test-retire"]);
+    }
+    assert!(!tracker.login_wanted("test-retire"), "il ne doit pas être relu");
+    tracker.handle(Command::RemoveAccount("test-dernier-connecte".to_string()));
+    {
+        let s = shared.lock().unwrap();
+        assert!(s.own.matches.is_empty() && s.recap.is_none());
+    }
+    let left: Vec<String> = shared.lock().unwrap().accounts.list.iter().map(|a| a.puuid.clone()).collect();
+    assert_eq!(left, ["test-reste"]);
+    for (id, kept) in ids.iter().zip([false, false, true]) {
+        assert!(files(id).iter().all(|path| path.exists() == kept), "{id}");
+    }
+    for path in files("test-reste") {
+        std::fs::remove_file(path).unwrap();
+    }
+    // Des fichiers laissés par la 0.5.0 : effacés au lancement suivant.
+    for path in files("test-retire") {
+        history::write_file(&path, b"{}").unwrap();
+    }
+    tracker.load_saved_accounts(); // sans chercher les vrais comptes de ce PC
+    assert!(files("test-retire").iter().all(|path| !path.exists()));
+    // Il se reconnecte : tout redevient comme avant, même si le tracker est fermé aussitôt.
+    let removed = || crate::accounts::load().iter().any(|a| a.removed && a.puuid == "test-retire");
+    assert!(removed());
+    tracker.connect_account("test-retire", "eu");
+    assert!(tracker.login_wanted("test-retire") && !removed());
+    // Retiré alors qu'il est connecté : le passage suivant le remet dans la liste.
+    tracker.handle(Command::RemoveAccount("test-retire".to_string()));
+    tracker.connect_account("test-retire", "eu");
+    assert!(shared.lock().unwrap().accounts.list.iter().any(|a| a.puuid == "test-retire"));
+    tracker.handle(Command::RememberLogins(false));
+    assert!(!tracker.login_wanted("test-retire"));
+    // Les tests `live_` lisent la même liste.
+    std::fs::remove_file(history::cache_dir().unwrap().join("comptes.json")).unwrap();
+}
+
 /// Un cycle contre le vrai Riot Client : `cargo test -- --ignored --nocapture`.
 /// N'affiche ni pseudos ni jetons, seulement l'état détecté.
 #[test]
@@ -261,4 +329,25 @@ fn live_accounts() {
     }
     let me = view.list.iter().find(|a| view.connected.as_deref() == Some(a.puuid.as_str())).unwrap();
     assert!(me.level.is_some() && me.seen_at.is_some() && me.name.is_some() && me.rank.is_some());
+}
+
+/// Avec un compte connecté au Riot Client : `cargo test live_login -- --ignored --nocapture`.
+/// N'affiche pas le login, seulement s'il a été lu.
+#[test]
+#[ignore]
+fn live_login() {
+    let (mut tracker, shared) = tracker();
+    let is_read = || shared.lock().unwrap().accounts.login.is_some();
+    let runtime = runtime();
+    runtime.block_on(tracker.cycle()).unwrap();
+    assert!(shared.lock().unwrap().accounts.connected.is_some(), "aucun compte connecté");
+    assert!(!is_read(), "lu sans que l'option soit cochée");
+
+    tracker.handle(Command::RememberLogins(true));
+    runtime.block_on(tracker.cycle()).unwrap();
+    println!("login lu : {}", is_read());
+    assert!(is_read());
+
+    tracker.handle(Command::RememberLogins(false));
+    assert!(!is_read(), "encore en mémoire après avoir décoché");
 }
